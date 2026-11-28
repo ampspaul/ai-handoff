@@ -4,35 +4,32 @@ A Claude Code skill that ensures developers understand every AI-written change b
 
 When Claude tries to `git commit`, a hook intercepts it, checks the size and risk of the staged diff, and — if review is required — runs an interactive quiz: explain the change, ask 3–5 targeted questions, record answers. The commit is only allowed once the developer has demonstrated understanding.
 
-## Why this exists
+## Why ai-handoff exists
 
-As AI writes more and more of the code that ships, there is a real risk that developers become approvers rather than owners — merging changes they did not fully understand. This tool addresses that gap.
+AI is writing code faster than developers can understand it. That is not a complaint — it is the point. But somewhere in that speed, something quietly breaks.
 
-It is **not a code review tool**. Code review is about quality, correctness, and team standards. This is about something more fundamental: does the developer who is committing this code actually understand what it does?
+A developer asks Claude to implement a feature. Claude writes 400 lines across six files, explains what it did in a paragraph, and asks: "Want me to commit this?" The developer skims the summary, says yes, and the code ships. The tests pass. The PR gets approved. Nobody catches that the developer could not have explained what the new middleware actually does, or what would happen if the token expired mid-request, or why the retry logic runs before the cache check.
 
-The name `ai-handoff` captures the moment this tool guards — when AI-written code transfers ownership to the developer. You cannot commit it until you can explain it.
+That is the gap `ai-handoff` fills.
 
----
+**The problem is not the code. The problem is ownership.**
 
-**Other names considered, and what they each capture:**
+When a developer commits code, they are not just saving a file — they are claiming ownership of it. They are saying: *I understand what this does, I stand behind it, and I can maintain it.* That contract exists whether the code was written by a human or an AI. But AI makes it easy to skip it.
 
-*Focused on understanding and comprehension*
-- `ai-commit-understood` — "I understood what the AI wrote before committing"
-- `explain-before-commit` — what it literally does, step by step
-- `grok-before-commit` — informal; "grok" means to understand something so thoroughly it becomes part of you
-- `understood` — minimal; the whole point in one word
+`ai-handoff` is the moment when AI-written code transfers to the developer. It works like this:
 
-*Focused on the AI-to-human handoff*
-- `ai-handoff-gate` — AI wrote it, now the developer takes ownership ← **this became the repo name**
-- `ai-ownership-check` — the developer is claiming ownership of AI-generated code
-- `claim-your-code` — you cannot commit it until you own it
+- Before any commit, the developer has to show they understood what the AI wrote — not just that they read the summary, but step by step, that they can reason about the actual behavior.
+- The AI explains the change in plain language: what changed, what files, what the impact is, and why this approach over the alternative.
+- Then it asks questions. Not trivia — questions that require the developer to think. What breaks if this input is null? Which test covers this path? What could go wrong in production?
+- Only after the developer has worked through those questions is the commit allowed.
 
-*Focused on the comprehension quiz aspect*
-- `commit-quiz` — simple and accurate
-- `code-literacy-gate` — the developer proves they can read what the AI wrote
-- `comprehension-gate` — neutral, enterprise-friendly
+**This is not code review.**
 
-The theme across all of them: this is about **developer understanding**, not code quality. Your CI pipeline already checks quality. This checks ownership.
+Code review checks quality, correctness, and team standards. Your CI pipeline, your linters, your reviewers — they already do that. `ai-handoff` is not competing with any of those. It is doing something they cannot: verifying that the person committing the code actually read it.
+
+The developer is claiming ownership of AI-generated code. `ai-handoff` makes that claim real. You cannot commit it until you own it — and you do not own it until you can explain it.
+
+The simplest version of this idea: *I understood what the AI wrote before committing.* That sentence is the entire purpose of this tool.
 
 ## How it works
 
