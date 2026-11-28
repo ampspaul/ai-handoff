@@ -40,14 +40,14 @@ if status.get("would_allow_commit"):
 
 out = {
     "continue": False,
-    "stopReason": "Review required before committing. Run /review-before-commit in Claude Code first.",
+    "stopReason": "Review required before committing. Run /ai-handoff in Claude Code first.",
     "hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",
-        "permissionDecisionReason": "Review required. Run /review-before-commit first.",
+        "permissionDecisionReason": "Review required. Run /ai-handoff first.",
         "additionalContext": (
             "REVIEW GATE BLOCKED: The staged changes require a review before committing. "
-            "Please run /review-before-commit to complete the review, then retry the commit."
+            "Please run /ai-handoff to complete the review, then retry the commit."
         ),
     },
 }

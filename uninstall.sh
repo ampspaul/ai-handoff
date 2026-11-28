@@ -12,7 +12,7 @@ if [ ! -d ".git" ]; then
   exit 1
 fi
 
-echo "Uninstalling review-before-commit"
+echo "Uninstalling ai-handoff"
 echo "──────────────────────────────────"
 
 # ── remove core files ─────────────────────────────────────────────────────────
@@ -23,7 +23,7 @@ for f in \
   ".claude/review/config.json" \
   ".claude/review/log.jsonl" \
   ".claude/review/.last_review.json" \
-  ".claude/commands/review-before-commit.md"
+  ".claude/commands/ai-handoff.md"
 do
   if [ -f "$f" ]; then
     rm "$f"
@@ -73,10 +73,10 @@ PYEOF
   ok "Removed PreToolUse hook from $SETTINGS"
 fi
 
-# ── remove review-before-commit block from .git/hooks/pre-commit ─────────────
+# ── remove ai-handoff block from .git/hooks/pre-commit ─────────────
 
 HOOK_FILE=".git/hooks/pre-commit"
-MARKER="# review-before-commit gate"
+MARKER="# ai-handoff gate"
 
 if [ -f "$HOOK_FILE" ] && grep -q "$MARKER" "$HOOK_FILE"; then
   python3 - "$HOOK_FILE" "$MARKER" <<'PYEOF'
@@ -122,5 +122,5 @@ fi
 
 echo ""
 echo "──────────────────────────────────"
-echo "✓ review-before-commit uninstalled"
+echo "✓ ai-handoff uninstalled"
 echo ""

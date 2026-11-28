@@ -1,11 +1,11 @@
 #!/bin/sh
 # Review-Before-Commit installer
 # Usage (local):  sh install.sh [--profile <python|nodejs|java|csharp|rust|generic>]
-# Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/review-before-commit/main/install.sh | sh
+# Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh | sh
 
 set -e
 
-REPO_RAW="https://raw.githubusercontent.com/ampspaul/review-before-commit/main"
+REPO_RAW="https://raw.githubusercontent.com/ampspaul/ai-handoff/main"
 DEST_REVIEW=".claude/review"
 DEST_COMMANDS=".claude/commands"
 
@@ -102,7 +102,7 @@ if [ "$PROFILE_OK" = "0" ]; then
 fi
 
 echo ""
-echo "Installing review-before-commit (profile: $PROFILE)"
+echo "Installing ai-handoff (profile: $PROFILE)"
 echo "────────────────────────────────────────────────────"
 
 # ── copy core files ───────────────────────────────────────────────────────────
@@ -111,7 +111,7 @@ mkdir -p "$DEST_REVIEW" "$DEST_COMMANDS"
 
 fetch_file "src/review_gate.py"    "$DEST_REVIEW/review_gate.py"
 fetch_file "src/git_commit_hook.py" "$DEST_REVIEW/git_commit_hook.py"
-fetch_file "commands/review-before-commit.md" "$DEST_COMMANDS/review-before-commit.md"
+fetch_file "commands/ai-handoff.md" "$DEST_COMMANDS/ai-handoff.md"
 chmod +x "$DEST_REVIEW/review_gate.py"
 ok "Copied core files to $DEST_REVIEW/"
 
@@ -203,7 +203,7 @@ fi
 # ── append to .git/hooks/pre-commit (never replace) ──────────────────────────
 
 HOOK_FILE=".git/hooks/pre-commit"
-HOOK_MARKER="# review-before-commit gate"
+HOOK_MARKER="# ai-handoff gate"
 
 if [ -f "$HOOK_FILE" ] && grep -q "$HOOK_MARKER" "$HOOK_FILE" 2>/dev/null; then
   warn "pre-commit hook already installed — skipping"
@@ -215,7 +215,7 @@ else
 
   cat >> "$HOOK_FILE" <<'HOOK_BODY'
 
-# review-before-commit gate
+# ai-handoff gate
 _RBC_GATE=".claude/review/review_gate.py"
 if [ -f "$_RBC_GATE" ]; then
   # Allow [skip-review] commits through
@@ -234,7 +234,7 @@ print('yes' if d.get('would_allow_commit') else 'no')
       echo "┌──────────────────────────────────────────────────────────────┐"
       echo "│  REVIEW REQUIRED                                              │"
       echo "│                                                               │"
-      echo "│  Run /review-before-commit in Claude Code, then commit.      │"
+      echo "│  Run /ai-handoff in Claude Code, then commit.      │"
       echo "│  Or use: git commit -m \"[skip-review] <message>\"            │"
       echo "│                                                               │"
       echo "│  Emergency override:                                          │"
@@ -270,7 +270,7 @@ ok "Updated .gitignore"
 
 echo ""
 echo "────────────────────────────────────────────────────"
-echo "✓ review-before-commit installed"
+echo "✓ ai-handoff installed"
 echo ""
 echo "  Customize thresholds:  edit $CONFIG"
 echo "  Skip a commit:         git commit -m \"[skip-review] message\""

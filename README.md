@@ -1,4 +1,4 @@
-# review-before-commit
+# ai-handoff
 
 A Claude Code skill that ensures developers understand every AI-written change before it enters the repository.
 
@@ -13,9 +13,9 @@ PreToolUse hook fires → review_gate.py status
       ↓
 Large diff or risky files?
   No  → commit passes through
-  Yes → Claude denied, told to run /review-before-commit
+  Yes → Claude denied, told to run /ai-handoff
       ↓
-/review-before-commit skill:
+/ai-handoff skill:
   1. Run tests + scan
   2. Explain the change (what/files/impact/why)
   3. Ask 3–5 questions, one at a time
@@ -40,14 +40,14 @@ git commit -m "[skip-review] fix button label typo"
 
 **One-liner:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/review-before-commit/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh | sh
 ```
 
 **Or clone and run locally:**
 ```bash
-git clone https://github.com/ampspaul/review-before-commit
+git clone https://github.com/ampspaul/ai-handoff
 cd your-project
-sh ../review-before-commit/install.sh
+sh ../ai-handoff/install.sh
 ```
 
 **With an explicit language profile:**
@@ -60,12 +60,12 @@ If no profile is given, the installer auto-detects your stack from files in the 
 ## Uninstall
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/review-before-commit/main/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/uninstall.sh | sh
 ```
 
 Or from a local clone:
 ```bash
-sh ../review-before-commit/uninstall.sh
+sh ../ai-handoff/uninstall.sh
 ```
 
 ## Customize
@@ -117,7 +117,7 @@ You can always change these in `config.json` after install.
 your-repo/
 ├── .claude/
 │   ├── commands/
-│   │   └── review-before-commit.md   ← slash command skill
+│   │   └── ai-handoff.md   ← slash command skill
 │   ├── review/
 │   │   ├── review_gate.py            ← gate script
 │   │   ├── git_commit_hook.py        ← PreToolUse hook script
@@ -134,7 +134,7 @@ Files added to `.gitignore` automatically:
 
 - **`.claude/settings.json`** — the installer merges the new hook entry; existing hooks are preserved.
 - **`.git/hooks/pre-commit`** — the installer appends a guarded block; it never replaces an existing hook.
-- **`.claude/commands/`** — each skill is a separate file; no naming conflicts unless you already have `review-before-commit.md`.
+- **`.claude/commands/`** — each skill is a separate file; no naming conflicts unless you already have `ai-handoff.md`.
 
 ## PR description updates
 

@@ -1,5 +1,5 @@
 ---
-name: review-before-commit
+name: ai-handoff
 description: Use before committing code that Claude wrote or changed, when the developer asks to commit, ship or finish a change, or when the commit hook says "REVIEW REQUIRED". Runs tests and scan, explains the change, asks the developer a few short questions, then records the review so the commit is allowed.
 ---
 
