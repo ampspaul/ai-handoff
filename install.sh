@@ -218,9 +218,12 @@ else
 # ai-handoff gate
 _RBC_GATE=".claude/review/review_gate.py"
 if [ -f "$_RBC_GATE" ]; then
-  # Allow [skip-review] commits through
-  _RBC_MSG=$(cat "$GIT_DIR/COMMIT_EDITMSG" 2>/dev/null || true)
+  # Allow [skip-review] commits through (COMMIT_EDITMSG is available for
+  # interactive commits; GIT_SKIP_REVIEW=1 covers scripted bypasses)
+  _RBC_MSG=$(cat "${GIT_DIR:-.git}/COMMIT_EDITMSG" 2>/dev/null || true)
   if echo "$_RBC_MSG" | grep -q '\[skip-review\]'; then
+    true
+  elif [ "${GIT_SKIP_REVIEW:-}" = "1" ]; then
     true
   else
     _RBC_STATUS=$(python3 "$_RBC_GATE" status 2>/dev/null)
