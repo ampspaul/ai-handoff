@@ -1,0 +1,268 @@
+#!/bin/sh
+# Review-Before-Commit installer
+# Usage (local):  sh install.sh [--profile <python|nodejs|java|csharp|rust|generic>]
+# Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/review-before-commit/main/install.sh | sh
+
+set -e
+
+REPO_RAW="https://raw.githubusercontent.com/ampspaul/review-before-commit/main"
+DEST_REVIEW=".claude/review"
+DEST_COMMANDS=".claude/commands"
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+
+info()  { echo "  $1"; }
+ok()    { echo "✓ $1"; }
+warn()  { echo "! $1"; }
+abort() { echo "✗ $1"; exit 1; }
+
+# Determine if we are running from a local clone or piped from curl
+SCRIPT_DIR=""
+if [ -n "$0" ] && [ "$0" != "sh" ] && [ -f "$(dirname "$0")/src/review_gate.py" ]; then
+  SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+fi
+
+fetch_file() {
+  # fetch_file <src_relative_path> <dest_path>
+  SRC="$1"
+  DEST="$2"
+  if [ -n "$SCRIPT_DIR" ]; then
+    cp "$SCRIPT_DIR/$SRC" "$DEST"
+  else
+    curl -fsSL "$REPO_RAW/$SRC" -o "$DEST"
+  fi
+}
+
+# ── checks ────────────────────────────────────────────────────────────────────
+
+if [ ! -d ".git" ]; then
+  abort "Run this from your repo root (where .git lives)."
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  abort "python3 is required but not found."
+fi
+
+# ── parse args ────────────────────────────────────────────────────────────────
+
+PROFILE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --profile) PROFILE="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+
+# ── auto-detect stack ─────────────────────────────────────────────────────────
+
+if [ -z "$PROFILE" ]; then
+  if [ -f "package.json" ]; then
+    DETECTED="nodejs"
+  elif [ -f "pyproject.toml" ] || [ -f "setup.py" ] || [ -f "setup.cfg" ]; then
+    DETECTED="python"
+  elif [ -f "pom.xml" ] || [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
+    DETECTED="java"
+  elif [ -f "Cargo.toml" ]; then
+    DETECTED="rust"
+  elif ls ./*.csproj 2>/dev/null | head -1 | grep -q .; then
+    DETECTED="csharp"
+  else
+    DETECTED="generic"
+  fi
+
+  printf "Detected stack: %s. Use this profile? [Y/n] " "$DETECTED"
+  read -r CONFIRM </dev/tty
+  if [ "$CONFIRM" = "n" ] || [ "$CONFIRM" = "N" ]; then
+    printf "Profile (python/nodejs/java/csharp/rust/generic): "
+    read -r PROFILE </dev/tty
+  else
+    PROFILE="$DETECTED"
+  fi
+fi
+
+VALID_PROFILES="python nodejs java csharp rust generic"
+PROFILE_OK=0
+for p in $VALID_PROFILES; do
+  if [ "$PROFILE" = "$p" ]; then PROFILE_OK=1; fi
+done
+if [ "$PROFILE_OK" = "0" ]; then
+  abort "Unknown profile '$PROFILE'. Choose from: $VALID_PROFILES"
+fi
+
+echo ""
+echo "Installing review-before-commit (profile: $PROFILE)"
+echo "────────────────────────────────────────────────────"
+
+# ── copy core files ───────────────────────────────────────────────────────────
+
+mkdir -p "$DEST_REVIEW" "$DEST_COMMANDS"
+
+fetch_file "src/review_gate.py"    "$DEST_REVIEW/review_gate.py"
+fetch_file "src/git_commit_hook.py" "$DEST_REVIEW/git_commit_hook.py"
+fetch_file "commands/review-before-commit.md" "$DEST_COMMANDS/review-before-commit.md"
+chmod +x "$DEST_REVIEW/review_gate.py"
+ok "Copied core files to $DEST_REVIEW/"
+
+# ── write config (merge profile into defaults, never overwrite existing) ──────
+
+CONFIG="$DEST_REVIEW/config.json"
+if [ -f "$CONFIG" ]; then
+  warn "config.json already exists — skipping (keeping your customizations)"
+else
+  # Fetch default config and profile, merge with Python
+  TMP_DEFAULT=$(mktemp)
+  TMP_PROFILE=$(mktemp)
+  fetch_file "src/config.default.json"          "$TMP_DEFAULT"
+  fetch_file "src/profiles/${PROFILE}.json"     "$TMP_PROFILE"
+
+  python3 - "$TMP_DEFAULT" "$TMP_PROFILE" "$CONFIG" <<'PYEOF'
+import json, sys
+default = json.load(open(sys.argv[1]))
+profile = json.load(open(sys.argv[2]))
+merged  = {**default, **profile}
+with open(sys.argv[3], "w") as f:
+    json.dump(merged, f, indent=2)
+    f.write("\n")
+PYEOF
+
+  rm -f "$TMP_DEFAULT" "$TMP_PROFILE"
+  ok "Created $CONFIG (profile: $PROFILE)"
+fi
+
+# ── merge PreToolUse hook into .claude/settings.json ─────────────────────────
+
+SETTINGS=".claude/settings.json"
+HOOK_CMD="python3 .claude/review/git_commit_hook.py"
+
+if [ -f "$SETTINGS" ]; then
+  # Check if our hook is already present
+  if python3 -c "
+import json, sys
+d = json.load(open('$SETTINGS'))
+hooks = d.get('hooks', {}).get('PreToolUse', [])
+for block in hooks:
+    for h in block.get('hooks', []):
+        if '$HOOK_CMD' in h.get('command', ''):
+            sys.exit(0)
+sys.exit(1)
+" 2>/dev/null; then
+    warn "PreToolUse hook already present in $SETTINGS — skipping"
+  else
+    python3 - "$SETTINGS" "$HOOK_CMD" <<'PYEOF'
+import json, sys
+path     = sys.argv[1]
+hook_cmd = sys.argv[2]
+with open(path) as f:
+    d = json.load(f)
+new_block = {
+    "matcher": "Bash",
+    "hooks": [{"type": "command", "command": hook_cmd, "timeout": 15}]
+}
+d.setdefault("hooks", {}).setdefault("PreToolUse", []).append(new_block)
+with open(path, "w") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+PYEOF
+    ok "Merged PreToolUse hook into $SETTINGS"
+  fi
+else
+  # Create fresh settings.json
+  cat > "$SETTINGS" <<JSON
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOOK_CMD",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
+JSON
+  ok "Created $SETTINGS with PreToolUse hook"
+fi
+
+# ── append to .git/hooks/pre-commit (never replace) ──────────────────────────
+
+HOOK_FILE=".git/hooks/pre-commit"
+HOOK_MARKER="# review-before-commit gate"
+
+if [ -f "$HOOK_FILE" ] && grep -q "$HOOK_MARKER" "$HOOK_FILE" 2>/dev/null; then
+  warn "pre-commit hook already installed — skipping"
+else
+  if [ ! -f "$HOOK_FILE" ]; then
+    echo "#!/bin/sh" > "$HOOK_FILE"
+    chmod +x "$HOOK_FILE"
+  fi
+
+  cat >> "$HOOK_FILE" <<'HOOK_BODY'
+
+# review-before-commit gate
+_RBC_GATE=".claude/review/review_gate.py"
+if [ -f "$_RBC_GATE" ]; then
+  # Allow [skip-review] commits through
+  _RBC_MSG=$(cat "$GIT_DIR/COMMIT_EDITMSG" 2>/dev/null || true)
+  if echo "$_RBC_MSG" | grep -q '\[skip-review\]'; then
+    true
+  else
+    _RBC_STATUS=$(python3 "$_RBC_GATE" status 2>/dev/null)
+    _RBC_ALLOW=$(echo "$_RBC_STATUS" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+print('yes' if d.get('would_allow_commit') else 'no')
+" 2>/dev/null)
+    if [ "$_RBC_ALLOW" = "no" ]; then
+      echo ""
+      echo "┌──────────────────────────────────────────────────────────────┐"
+      echo "│  REVIEW REQUIRED                                              │"
+      echo "│                                                               │"
+      echo "│  Run /review-before-commit in Claude Code, then commit.      │"
+      echo "│  Or use: git commit -m \"[skip-review] <message>\"            │"
+      echo "│                                                               │"
+      echo "│  Emergency override:                                          │"
+      echo "│    python3 .claude/review/review_gate.py mark \\              │"
+      echo "│      --mode override --reason \"<your reason>\"               │"
+      echo "└──────────────────────────────────────────────────────────────┘"
+      echo ""
+      exit 1
+    fi
+  fi
+fi
+HOOK_BODY
+
+  ok "Appended to $HOOK_FILE"
+fi
+
+# ── update .gitignore ─────────────────────────────────────────────────────────
+
+GITIGNORE=".gitignore"
+IGNORE_ENTRIES=".claude/review/log.jsonl
+.claude/review/.last_review.json"
+
+for entry in ".claude/review/log.jsonl" ".claude/review/.last_review.json"; do
+  if [ -f "$GITIGNORE" ] && grep -qF "$entry" "$GITIGNORE" 2>/dev/null; then
+    true
+  else
+    echo "$entry" >> "$GITIGNORE"
+  fi
+done
+ok "Updated .gitignore"
+
+# ── done ──────────────────────────────────────────────────────────────────────
+
+echo ""
+echo "────────────────────────────────────────────────────"
+echo "✓ review-before-commit installed"
+echo ""
+echo "  Customize thresholds:  edit $CONFIG"
+echo "  Skip a commit:         git commit -m \"[skip-review] message\""
+echo "  Manual override:       python3 $DEST_REVIEW/review_gate.py mark --mode override --reason \"...\""
+echo ""
+echo "  Reload Claude Code (or open /hooks) to activate the PreToolUse hook."
+echo ""

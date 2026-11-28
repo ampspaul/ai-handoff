@@ -1,0 +1,5 @@
+{
+  "build_cmd": "",
+  "test_cmd": "pytest -x -q --tb=short",
+  "scan_cmd": "ruff check src/ || flake8 src/"
+}

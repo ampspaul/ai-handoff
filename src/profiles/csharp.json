@@ -1,0 +1,5 @@
+{
+  "build_cmd": "dotnet build --no-incremental -q",
+  "test_cmd": "dotnet test --no-build -q",
+  "scan_cmd": "dotnet build --no-incremental /p:TreatWarningsAsErrors=true -q"
+}

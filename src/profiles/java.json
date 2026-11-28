@@ -1,0 +1,5 @@
+{
+  "build_cmd": "mvn compile -q",
+  "test_cmd": "mvn test -q",
+  "scan_cmd": "mvn checkstyle:check pmd:check -q"
+}

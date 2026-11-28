@@ -1,0 +1,5 @@
+{
+  "build_cmd": "cargo build",
+  "test_cmd": "cargo test",
+  "scan_cmd": "cargo clippy -- -D warnings"
+}

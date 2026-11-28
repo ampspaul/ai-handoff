@@ -1,0 +1,11 @@
+{
+  "small_change_lines": 20,
+  "build_cmd": "",
+  "test_cmd": "",
+  "scan_cmd": "",
+  "risky_patterns": [
+    "auth", "billing", "payment", "secret", "token", "password",
+    "migration", "security", "middleware", "stripe", "jwt", "tenant",
+    "rbac", "permission", "oauth", "credential", "key"
+  ]
+}

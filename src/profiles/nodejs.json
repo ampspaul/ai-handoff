@@ -1,0 +1,5 @@
+{
+  "build_cmd": "npm run build --if-present",
+  "test_cmd": "npm test",
+  "scan_cmd": "npx eslint src/ --max-warnings=0"
+}
