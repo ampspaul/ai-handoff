@@ -1,0 +1,5 @@
+{
+  "build_cmd": "npx tsc --noEmit",
+  "test_cmd": "npm test -- --passWithNoTests",
+  "scan_cmd": "npx eslint src/ --ext .ts,.tsx --max-warnings=0"
+}

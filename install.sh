@@ -56,9 +56,7 @@ done
 # ── auto-detect stack ─────────────────────────────────────────────────────────
 
 if [ -z "$PROFILE" ]; then
-  if [ -f "package.json" ]; then
-    DETECTED="nodejs"
-  elif [ -f "pyproject.toml" ] || [ -f "setup.py" ] || [ -f "setup.cfg" ]; then
+  if [ -f "pyproject.toml" ] || [ -f "setup.py" ] || [ -f "setup.cfg" ]; then
     DETECTED="python"
   elif [ -f "pom.xml" ] || [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
     DETECTED="java"
@@ -66,6 +64,20 @@ if [ -z "$PROFILE" ]; then
     DETECTED="rust"
   elif ls ./*.csproj 2>/dev/null | head -1 | grep -q .; then
     DETECTED="csharp"
+  elif [ -f "package.json" ]; then
+    # Distinguish React / TypeScript / plain Node
+    HAS_REACT=0
+    HAS_TS=0
+    if grep -q '"react"' package.json 2>/dev/null; then HAS_REACT=1; fi
+    if [ -f "tsconfig.json" ] || grep -q '"typescript"' package.json 2>/dev/null; then HAS_TS=1; fi
+
+    if [ "$HAS_REACT" = "1" ]; then
+      DETECTED="react"
+    elif [ "$HAS_TS" = "1" ]; then
+      DETECTED="typescript"
+    else
+      DETECTED="nodejs"
+    fi
   else
     DETECTED="generic"
   fi
@@ -73,14 +85,14 @@ if [ -z "$PROFILE" ]; then
   printf "Detected stack: %s. Use this profile? [Y/n] " "$DETECTED"
   read -r CONFIRM </dev/tty
   if [ "$CONFIRM" = "n" ] || [ "$CONFIRM" = "N" ]; then
-    printf "Profile (python/nodejs/java/csharp/rust/generic): "
+    printf "Profile (python/nodejs/react/typescript/java/csharp/rust/generic): "
     read -r PROFILE </dev/tty
   else
     PROFILE="$DETECTED"
   fi
 fi
 
-VALID_PROFILES="python nodejs java csharp rust generic"
+VALID_PROFILES="python nodejs react typescript java csharp rust generic"
 PROFILE_OK=0
 for p in $VALID_PROFILES; do
   if [ "$PROFILE" = "$p" ]; then PROFILE_OK=1; fi

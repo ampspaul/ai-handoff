@@ -52,10 +52,10 @@ sh ../review-before-commit/install.sh
 
 **With an explicit language profile:**
 ```bash
-sh install.sh --profile nodejs   # python | nodejs | java | csharp | rust | generic
+sh install.sh --profile react   # python | nodejs | react | typescript | java | csharp | rust | generic
 ```
 
-If no profile is given, the installer auto-detects your stack from files in the repo root (`package.json`, `pyproject.toml`, `Cargo.toml`, etc.) and asks you to confirm.
+If no profile is given, the installer auto-detects your stack from files in the repo root and asks you to confirm. For JavaScript repos it looks inside `package.json` to distinguish React, TypeScript, and plain Node.
 
 ## Uninstall
 
@@ -98,14 +98,16 @@ Edit `.claude/review/config.json` in your repo after installing:
 
 The installer sets `test_cmd` and `scan_cmd` for your stack:
 
-| Profile | test_cmd | scan_cmd |
-|---|---|---|
-| `python` | `pytest -x -q --tb=short` | `ruff check src/` |
-| `nodejs` | `npm test` | `npx eslint src/` |
-| `java` | `mvn test -q` | `mvn checkstyle:check` |
-| `rust` | `cargo test` | `cargo clippy -- -D warnings` |
-| `csharp` | `dotnet test -q` | `dotnet build /p:TreatWarningsAsErrors=true` |
-| `generic` | _(empty)_ | _(empty)_ |
+| Profile | Auto-detected when | test_cmd | scan_cmd |
+|---|---|---|---|
+| `python` | `pyproject.toml` / `setup.py` | `pytest -x -q --tb=short` | `ruff check src/` |
+| `react` | `package.json` contains `"react"` | `npm test -- --watchAll=false` | `eslint src/ --ext .js,.jsx,.ts,.tsx` |
+| `typescript` | `tsconfig.json` present | `npm test -- --passWithNoTests` | `eslint src/ --ext .ts,.tsx` |
+| `nodejs` | `package.json` (no React/TS) | `npm test` | `npx eslint src/` |
+| `java` | `pom.xml` / `build.gradle` | `mvn test -q` | `mvn checkstyle:check` |
+| `rust` | `Cargo.toml` | `cargo test` | `cargo clippy -- -D warnings` |
+| `csharp` | `*.csproj` | `dotnet test -q` | `dotnet build /p:TreatWarningsAsErrors=true` |
+| `generic` | nothing matched | _(empty)_ | _(empty)_ |
 
 You can always change these in `config.json` after install.
 
