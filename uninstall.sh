@@ -20,6 +20,7 @@ echo "────────────────────────�
 for f in \
   ".claude/review/review_gate.py" \
   ".claude/review/git_commit_hook.py" \
+  ".claude/review/gh_pr_hook.py" \
   ".claude/review/config.json" \
   ".claude/review/log.jsonl" \
   ".claude/review/.last_review.json" \
@@ -31,7 +32,11 @@ do
   fi
 done
 
-# Remove .claude/review/ dir if now empty
+# Remove branches dir and .claude/review/ if now empty
+if [ -d ".claude/review/branches" ]; then
+  rm -rf ".claude/review/branches"
+  ok "Removed .claude/review/branches/"
+fi
 if [ -d ".claude/review" ] && [ -z "$(ls -A .claude/review)" ]; then
   rmdir ".claude/review"
   ok "Removed .claude/review/"
@@ -112,7 +117,7 @@ if [ -f "$GITIGNORE" ]; then
 import sys
 path  = sys.argv[1]
 lines = open(path).readlines()
-remove = {".claude/review/log.jsonl\n", ".claude/review/.last_review.json\n"}
+remove = {".claude/review/log.jsonl\n", ".claude/review/.last_review.json\n", ".claude/review/branches/\n"}
 out = [l for l in lines if l not in remove]
 with open(path, "w") as f:
     f.writelines(out)

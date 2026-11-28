@@ -109,8 +109,9 @@ echo "────────────────────────�
 
 mkdir -p "$DEST_REVIEW" "$DEST_COMMANDS"
 
-fetch_file "src/review_gate.py"    "$DEST_REVIEW/review_gate.py"
+fetch_file "src/review_gate.py"     "$DEST_REVIEW/review_gate.py"
 fetch_file "src/git_commit_hook.py" "$DEST_REVIEW/git_commit_hook.py"
+fetch_file "src/gh_pr_hook.py"      "$DEST_REVIEW/gh_pr_hook.py"
 fetch_file "commands/ai-handoff.md" "$DEST_COMMANDS/ai-handoff.md"
 chmod +x "$DEST_REVIEW/review_gate.py"
 ok "Copied core files to $DEST_REVIEW/"
@@ -141,31 +142,26 @@ PYEOF
   ok "Created $CONFIG (profile: $PROFILE)"
 fi
 
-# ── merge PreToolUse hook into .claude/settings.json ─────────────────────────
+# ── merge PreToolUse hooks into .claude/settings.json ────────────────────────
 
 SETTINGS=".claude/settings.json"
-HOOK_CMD="python3 .claude/review/git_commit_hook.py"
+COMMIT_HOOK_CMD="python3 .claude/review/git_commit_hook.py"
+PR_HOOK_CMD="python3 .claude/review/gh_pr_hook.py"
 
-if [ -f "$SETTINGS" ]; then
-  # Check if our hook is already present
-  if python3 -c "
-import json, sys
-d = json.load(open('$SETTINGS'))
-hooks = d.get('hooks', {}).get('PreToolUse', [])
-for block in hooks:
-    for h in block.get('hooks', []):
-        if '$HOOK_CMD' in h.get('command', ''):
-            sys.exit(0)
-sys.exit(1)
-" 2>/dev/null; then
-    warn "PreToolUse hook already present in $SETTINGS — skipping"
-  else
-    python3 - "$SETTINGS" "$HOOK_CMD" <<'PYEOF'
+_merge_hook() {
+  # _merge_hook <settings_file> <hook_cmd>
+  local sfile="$1" hcmd="$2"
+  python3 - "$sfile" "$hcmd" <<'PYEOF'
 import json, sys
 path     = sys.argv[1]
 hook_cmd = sys.argv[2]
 with open(path) as f:
     d = json.load(f)
+# Skip if already present
+for block in d.get("hooks", {}).get("PreToolUse", []):
+    for h in block.get("hooks", []):
+        if hook_cmd in h.get("command", ""):
+            sys.exit(0)
 new_block = {
     "matcher": "Bash",
     "hooks": [{"type": "command", "command": hook_cmd, "timeout": 15}]
@@ -175,29 +171,30 @@ with open(path, "w") as f:
     json.dump(d, f, indent=2)
     f.write("\n")
 PYEOF
-    ok "Merged PreToolUse hook into $SETTINGS"
-  fi
+}
+
+if [ -f "$SETTINGS" ]; then
+  _merge_hook "$SETTINGS" "$COMMIT_HOOK_CMD"
+  _merge_hook "$SETTINGS" "$PR_HOOK_CMD"
+  ok "Merged PreToolUse hooks into $SETTINGS"
 else
-  # Create fresh settings.json
   cat > "$SETTINGS" <<JSON
 {
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$HOOK_CMD",
-            "timeout": 15
-          }
-        ]
+        "hooks": [{"type": "command", "command": "$COMMIT_HOOK_CMD", "timeout": 15}]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [{"type": "command", "command": "$PR_HOOK_CMD", "timeout": 15}]
       }
     ]
   }
 }
 JSON
-  ok "Created $SETTINGS with PreToolUse hook"
+  ok "Created $SETTINGS with PreToolUse hooks"
 fi
 
 # ── append to .git/hooks/pre-commit (never replace) ──────────────────────────
@@ -260,7 +257,7 @@ GITIGNORE=".gitignore"
 IGNORE_ENTRIES=".claude/review/log.jsonl
 .claude/review/.last_review.json"
 
-for entry in ".claude/review/log.jsonl" ".claude/review/.last_review.json"; do
+for entry in ".claude/review/log.jsonl" ".claude/review/.last_review.json" ".claude/review/branches/"; do
   if [ -f "$GITIGNORE" ] && grep -qF "$entry" "$GITIGNORE" 2>/dev/null; then
     true
   else

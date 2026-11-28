@@ -11,6 +11,9 @@ Commands
            --explanation "collapsed summary"
            --qa "Q: ... | A: ... || Q: ... | A: ..."
   mark --mode override --reason "text"     Record an emergency override.
+  branch-summary                            Print JSON with all reviews on the current
+                                            branch + a formatted markdown block for PR.
+  branch-clear                              Remove accumulated reviews for current branch.
 """
 
 import argparse
@@ -26,6 +29,7 @@ ROOT = Path(__file__).parent
 CONFIG_FILE = ROOT / "config.json"
 LOG_FILE = ROOT / "log.jsonl"
 LAST_REVIEW_FILE = ROOT / ".last_review.json"
+BRANCHES_DIR = ROOT / "branches"
 
 DEFAULTS = {
     "small_change_lines": 20,
@@ -97,6 +101,77 @@ def _max_questions(lines: int) -> int:
     return 5
 
 
+def _branch_name() -> str:
+    _, out = _run(["git", "rev-parse", "--abbrev-ref", "HEAD"])
+    return out.strip() or "unknown"
+
+
+def _branch_reviews_file() -> Path:
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "-", _branch_name())
+    d = BRANCHES_DIR / safe
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "reviews.json"
+
+
+def _load_branch_reviews() -> list[dict]:
+    f = _branch_reviews_file()
+    if f.exists():
+        with f.open() as fh:
+            return json.load(fh)
+    return []
+
+
+def _save_branch_reviews(reviews: list[dict]) -> None:
+    f = _branch_reviews_file()
+    with f.open("w") as fh:
+        json.dump(reviews, fh, indent=2)
+        fh.write("\n")
+
+
+def _format_branch_markdown(reviews: list[dict]) -> str:
+    n = len(reviews)
+    if n == 0:
+        return ""
+
+    lines: list[str] = [
+        "---",
+        "",
+        "## AI Handoff Reviews",
+        "",
+        f"*{n} commit review{'s' if n > 1 else ''} recorded on this branch before merging*",
+        "",
+    ]
+
+    for i, r in enumerate(reviews, 1):
+        summary = r.get("summary") or "no summary"
+        date = (r.get("timestamp") or "")[:10]
+        lines += [f"### Commit {i} — {summary}", ""]
+
+        explanation = r.get("explanation", "")
+        if explanation:
+            # Try to split on the four labels if present
+            for part in re.split(r"\.\s+(?=(?:Files|Impact|Why|What changed):)", explanation):
+                lines.append(part.strip())
+            lines.append("")
+
+        qa_str = r.get("qa", "")
+        if qa_str:
+            lines.append("**Q&A**")
+            lines.append("")
+            for j, pair in enumerate(qa_str.split(" || "), 1):
+                if " | A: " in pair:
+                    q_text = pair.split(" | A: ", 1)[0].replace("Q: ", "").strip()
+                    a_text = pair.split(" | A: ", 1)[1].strip()
+                    lines += [f"**Q{j}:** {q_text}", f"> {a_text} ✓", ""]
+
+        score = r.get("score", "")
+        if score or date:
+            lines.append(f"**Score:** {score} first-try correct · Reviewed {date}")
+            lines.append("")
+
+    return "\n".join(lines)
+
+
 # ── commands ──────────────────────────────────────────────────────────────────
 
 def cmd_status() -> None:
@@ -104,12 +179,12 @@ def cmd_status() -> None:
     files, lines, fp = _staged_info()
 
     base = {
-        "files":     files,
-        "lines":     lines,
+        "files":       files,
+        "lines":       lines,
         "fingerprint": fp,
-        "build_cmd": cfg["build_cmd"],
-        "test_cmd":  cfg["test_cmd"],
-        "scan_cmd":  cfg["scan_cmd"],
+        "build_cmd":   cfg["build_cmd"],
+        "test_cmd":    cfg["test_cmd"],
+        "scan_cmd":    cfg["scan_cmd"],
     }
 
     if not files:
@@ -138,13 +213,15 @@ def cmd_status() -> None:
 
 def cmd_mark(args: argparse.Namespace) -> None:
     files, lines, fp = _staged_info()
+    ts = datetime.now(timezone.utc).isoformat()
 
     entry: dict = {
-        "timestamp":   datetime.now(timezone.utc).isoformat(),
+        "timestamp":   ts,
         "fingerprint": fp,
         "files":       files,
         "lines":       lines,
         "mode":        args.mode,
+        "branch":      _branch_name(),
     }
 
     if args.mode == "quiz":
@@ -157,13 +234,28 @@ def cmd_mark(args: argparse.Namespace) -> None:
         entry["qa"]          = args.qa
         marker = {
             "fingerprint":  fp,
-            "timestamp":    entry["timestamp"],
+            "timestamp":    ts,
             "mode":         "quiz",
             "score":        args.score,
             "summary":      args.summary,
             "explanation":  args.explanation,
             "qa":           args.qa,
         }
+        # Accumulate into branch review log
+        reviews = _load_branch_reviews()
+        # Avoid duplicating if same non-empty fingerprint already recorded
+        if not (fp and any(r.get("fingerprint") == fp for r in reviews)):
+            reviews.append({
+                "timestamp":   ts,
+                "fingerprint": fp,
+                "files":       files,
+                "lines":       lines,
+                "score":       args.score,
+                "summary":     args.summary,
+                "explanation": args.explanation,
+                "qa":          args.qa,
+            })
+            _save_branch_reviews(reviews)
 
     elif args.mode == "override":
         if not args.reason:
@@ -172,7 +264,7 @@ def cmd_mark(args: argparse.Namespace) -> None:
         entry["reason"] = args.reason
         marker = {
             "fingerprint": fp,
-            "timestamp":   entry["timestamp"],
+            "timestamp":   ts,
             "mode":        "override",
             "reason":      args.reason,
         }
@@ -191,6 +283,24 @@ def cmd_mark(args: argparse.Namespace) -> None:
     print(json.dumps({"ok": True, "fingerprint": fp, "mode": args.mode}))
 
 
+def cmd_branch_summary() -> None:
+    reviews = _load_branch_reviews()
+    markdown = _format_branch_markdown(reviews)
+    print(json.dumps({
+        "branch":    _branch_name(),
+        "count":     len(reviews),
+        "reviews":   reviews,
+        "markdown":  markdown,
+    }))
+
+
+def cmd_branch_clear() -> None:
+    f = _branch_reviews_file()
+    if f.exists():
+        f.unlink()
+    print(json.dumps({"ok": True, "branch": _branch_name()}))
+
+
 # ── entry point ───────────────────────────────────────────────────────────────
 
 def main() -> None:
@@ -198,6 +308,8 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("status")
+    sub.add_parser("branch-summary")
+    sub.add_parser("branch-clear")
 
     mark_p = sub.add_parser("mark")
     mark_p.add_argument("--mode",        required=True, choices=["quiz", "override"])
@@ -213,6 +325,10 @@ def main() -> None:
         cmd_status()
     elif args.command == "mark":
         cmd_mark(args)
+    elif args.command == "branch-summary":
+        cmd_branch_summary()
+    elif args.command == "branch-clear":
+        cmd_branch_clear()
     else:
         parser.print_help()
         sys.exit(1)
