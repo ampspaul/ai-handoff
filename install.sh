@@ -132,8 +132,8 @@ fi
 # ── merge PreToolUse hooks into .claude/settings.json ────────────────────────
 
 SETTINGS=".claude/settings.json"
-COMMIT_HOOK_CMD="python3 .claude/review/git_commit_hook.py"
-PR_HOOK_CMD="python3 .claude/review/gh_pr_hook.py"
+COMMIT_HOOK_CMD="cd \"\$(git rev-parse --show-toplevel 2>/dev/null || echo .)\" && python3 .claude/review/git_commit_hook.py"
+PR_HOOK_CMD="cd \"\$(git rev-parse --show-toplevel 2>/dev/null || echo .)\" && python3 .claude/review/gh_pr_hook.py"
 
 _merge_hook() {
   local sfile="$1" hcmd="$2"
