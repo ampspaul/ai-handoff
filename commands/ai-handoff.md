@@ -1,5 +1,5 @@
 ---
-name: ai-handoff
+name: review-before-commit
 description: Use before committing code that Claude wrote or changed, when the developer asks to commit, ship or finish a change, or when the commit hook says "REVIEW REQUIRED". Runs tests and scan, explains the change, asks the developer a few short questions, then records the review so the commit is allowed.
 ---
 
@@ -38,6 +38,14 @@ Mention test and scan results in one line.
 
 ## 3. Ask the questions
 
+**Before asking the first question**, run:
+
+```
+python3 .claude/review/review_gate.py start-quiz
+```
+
+Parse the JSON output and store the `token` value. You will pass it to `mark` in step 4. The token expires in 10 minutes; if the review runs long, re-run `start-quiz` and use the new token.
+
 Number of questions: 3 for under 100 changed lines, 4 for 100 to 300, 5 above that. Never more than `max_questions`. If `risky_files` is not empty, make at least one question about that risk.
 
 Ask **one question at a time** and wait for the answer.
@@ -68,11 +76,12 @@ Build the `--qa` string: one line per exchange, format `Q: <question> | A: <deve
 Build the `--explanation` string: the four-label summary from step 2 collapsed to one line, e.g.:
 `What changed: added debounce to search input. Files: SearchBar.tsx. Impact: fewer API calls. Why: user kept triggering on every keystroke; alternative was throttle but debounce fits better here.`
 
-Run:
+Run (use the token you saved from `start-quiz` in step 3):
 
 ```
 python3 .claude/review/review_gate.py mark \
   --mode quiz \
+  --token <token from start-quiz> \
   --score <first-try correct>/<total> \
   --summary "<one line about the change>" \
   --explanation "<collapsed explanation>" \
@@ -82,12 +91,15 @@ python3 .claude/review/review_gate.py mark \
 **Then update the PR description** (if the branch has an open PR):
 
 1. Run `gh pr view --json number,body 2>/dev/null` — if it returns a PR, proceed.
-2. Append this block to the existing body:
+2. Build the block below. Then look at the existing body:
+   - If it already contains `## AI Handoff Reviews` (or `## AI Code Review`): locate the `---` separator immediately before that heading and truncate the body there, then append the block.
+   - If neither section exists: append the block to the existing body.
+   Never add a second `## AI Handoff Reviews` section.
 
 ```
 ---
 
-## AI Code Review
+## AI Handoff Reviews
 
 **What changed:** <what changed line>
 **Files:** <files line>

@@ -4,8 +4,25 @@
   "test_cmd": "",
   "scan_cmd": "",
   "risky_patterns": [
-    "auth", "billing", "payment", "secret", "token", "password",
-    "migration", "security", "middleware", "stripe", "jwt", "tenant",
-    "rbac", "permission", "oauth", "credential", "key"
+    "auth",
+    "billing",
+    "payment",
+    "secret",
+    "token",
+    "password",
+    "migration",
+    "security",
+    "middleware",
+    "stripe",
+    "jwt",
+    "tenant",
+    "rbac",
+    "permission",
+    "oauth",
+    "credential",
+    "apikey",
+    "api_key",
+    "api-key",
+    "private_key"
   ]
 }

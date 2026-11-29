@@ -1,11 +1,11 @@
 #!/bin/sh
-# Review-Before-Commit installer
-# Usage (local):  sh install.sh [--profile <python|nodejs|java|csharp|rust|generic>]
-# Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh | sh
+# ai-handoff installer
+# Usage (local):  sh install.sh [--profile <python|nodejs|react|typescript|java|csharp|rust|generic>]
+# Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/install.sh | sh
 
 set -e
 
-REPO_RAW="https://raw.githubusercontent.com/ampspaul/ai-handoff/main"
+REPO_RAW="https://raw.githubusercontent.com/ampspaul/ai-handoff/master"
 DEST_REVIEW=".claude/review"
 DEST_COMMANDS=".claude/commands"
 
@@ -16,16 +16,13 @@ ok()    { echo "✓ $1"; }
 warn()  { echo "! $1"; }
 abort() { echo "✗ $1"; exit 1; }
 
-# Determine if we are running from a local clone or piped from curl
 SCRIPT_DIR=""
 if [ -n "$0" ] && [ "$0" != "sh" ] && [ -f "$(dirname "$0")/src/review_gate.py" ]; then
   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 fi
 
 fetch_file() {
-  # fetch_file <src_relative_path> <dest_path>
-  SRC="$1"
-  DEST="$2"
+  SRC="$1"; DEST="$2"
   if [ -n "$SCRIPT_DIR" ]; then
     cp "$SCRIPT_DIR/$SRC" "$DEST"
   else
@@ -65,19 +62,12 @@ if [ -z "$PROFILE" ]; then
   elif ls ./*.csproj 2>/dev/null | head -1 | grep -q .; then
     DETECTED="csharp"
   elif [ -f "package.json" ]; then
-    # Distinguish React / TypeScript / plain Node
-    HAS_REACT=0
-    HAS_TS=0
+    HAS_REACT=0; HAS_TS=0
     if grep -q '"react"' package.json 2>/dev/null; then HAS_REACT=1; fi
     if [ -f "tsconfig.json" ] || grep -q '"typescript"' package.json 2>/dev/null; then HAS_TS=1; fi
-
-    if [ "$HAS_REACT" = "1" ]; then
-      DETECTED="react"
-    elif [ "$HAS_TS" = "1" ]; then
-      DETECTED="typescript"
-    else
-      DETECTED="nodejs"
-    fi
+    if [ "$HAS_REACT" = "1" ]; then DETECTED="react"
+    elif [ "$HAS_TS" = "1" ]; then DETECTED="typescript"
+    else DETECTED="nodejs"; fi
   else
     DETECTED="generic"
   fi
@@ -94,9 +84,7 @@ fi
 
 VALID_PROFILES="python nodejs react typescript java csharp rust generic"
 PROFILE_OK=0
-for p in $VALID_PROFILES; do
-  if [ "$PROFILE" = "$p" ]; then PROFILE_OK=1; fi
-done
+for p in $VALID_PROFILES; do [ "$PROFILE" = "$p" ] && PROFILE_OK=1; done
 if [ "$PROFILE_OK" = "0" ]; then
   abort "Unknown profile '$PROFILE'. Choose from: $VALID_PROFILES"
 fi
@@ -112,8 +100,9 @@ mkdir -p "$DEST_REVIEW" "$DEST_COMMANDS"
 fetch_file "src/review_gate.py"     "$DEST_REVIEW/review_gate.py"
 fetch_file "src/git_commit_hook.py" "$DEST_REVIEW/git_commit_hook.py"
 fetch_file "src/gh_pr_hook.py"      "$DEST_REVIEW/gh_pr_hook.py"
+fetch_file "src/ci_check.py"        "$DEST_REVIEW/ci_check.py"
 fetch_file "commands/ai-handoff.md" "$DEST_COMMANDS/ai-handoff.md"
-chmod +x "$DEST_REVIEW/review_gate.py"
+chmod +x "$DEST_REVIEW/review_gate.py" "$DEST_REVIEW/ci_check.py"
 ok "Copied core files to $DEST_REVIEW/"
 
 # ── write config (merge profile into defaults, never overwrite existing) ──────
@@ -122,11 +111,9 @@ CONFIG="$DEST_REVIEW/config.json"
 if [ -f "$CONFIG" ]; then
   warn "config.json already exists — skipping (keeping your customizations)"
 else
-  # Fetch default config and profile, merge with Python
-  TMP_DEFAULT=$(mktemp)
-  TMP_PROFILE=$(mktemp)
-  fetch_file "src/config.default.json"          "$TMP_DEFAULT"
-  fetch_file "src/profiles/${PROFILE}.json"     "$TMP_PROFILE"
+  TMP_DEFAULT=$(mktemp); TMP_PROFILE=$(mktemp)
+  fetch_file "src/config.default.json"      "$TMP_DEFAULT"
+  fetch_file "src/profiles/${PROFILE}.json" "$TMP_PROFILE"
 
   python3 - "$TMP_DEFAULT" "$TMP_PROFILE" "$CONFIG" <<'PYEOF'
 import json, sys
@@ -149,27 +136,18 @@ COMMIT_HOOK_CMD="python3 .claude/review/git_commit_hook.py"
 PR_HOOK_CMD="python3 .claude/review/gh_pr_hook.py"
 
 _merge_hook() {
-  # _merge_hook <settings_file> <hook_cmd>
   local sfile="$1" hcmd="$2"
   python3 - "$sfile" "$hcmd" <<'PYEOF'
 import json, sys
-path     = sys.argv[1]
-hook_cmd = sys.argv[2]
-with open(path) as f:
-    d = json.load(f)
-# Skip if already present
+path = sys.argv[1]; hook_cmd = sys.argv[2]
+with open(path) as f: d = json.load(f)
 for block in d.get("hooks", {}).get("PreToolUse", []):
     for h in block.get("hooks", []):
-        if hook_cmd in h.get("command", ""):
-            sys.exit(0)
-new_block = {
-    "matcher": "Bash",
-    "hooks": [{"type": "command", "command": hook_cmd, "timeout": 15}]
-}
+        if hook_cmd in h.get("command", ""): sys.exit(0)
+new_block = {"matcher": "Bash", "hooks": [{"type": "command", "command": hook_cmd, "timeout": 15}]}
 d.setdefault("hooks", {}).setdefault("PreToolUse", []).append(new_block)
 with open(path, "w") as f:
-    json.dump(d, f, indent=2)
-    f.write("\n")
+    json.dump(d, f, indent=2); f.write("\n")
 PYEOF
 }
 
@@ -178,18 +156,13 @@ if [ -f "$SETTINGS" ]; then
   _merge_hook "$SETTINGS" "$PR_HOOK_CMD"
   ok "Merged PreToolUse hooks into $SETTINGS"
 else
+  mkdir -p "$(dirname "$SETTINGS")"
   cat > "$SETTINGS" <<JSON
 {
   "hooks": {
     "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [{"type": "command", "command": "$COMMIT_HOOK_CMD", "timeout": 15}]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [{"type": "command", "command": "$PR_HOOK_CMD", "timeout": 15}]
-      }
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "$COMMIT_HOOK_CMD", "timeout": 15}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "$PR_HOOK_CMD",    "timeout": 15}]}
     ]
   }
 }
@@ -197,71 +170,76 @@ JSON
   ok "Created $SETTINGS with PreToolUse hooks"
 fi
 
-# ── append to .git/hooks/pre-commit (never replace) ──────────────────────────
+# ── install commit-msg hook ───────────────────────────────────────────────────
 
-HOOK_FILE=".git/hooks/pre-commit"
-HOOK_MARKER="# ai-handoff gate"
+COMMIT_MSG_HOOK=".git/hooks/commit-msg"
+PRE_COMMIT_HOOK=".git/hooks/pre-commit"
 
-if [ -f "$HOOK_FILE" ] && grep -q "$HOOK_MARKER" "$HOOK_FILE" 2>/dev/null; then
-  warn "pre-commit hook already installed — skipping"
+# Migrate: remove old pre-commit gate block if written entirely by us
+if [ -f "$PRE_COMMIT_HOOK" ]; then
+  if head -3 "$PRE_COMMIT_HOOK" | grep -q 'Review-Before-Commit gate\|ai-handoff gate'; then
+    rm -f "$PRE_COMMIT_HOOK"
+    ok "Removed legacy pre-commit gate (migrated to commit-msg)"
+  fi
+fi
+
+if [ -f "$COMMIT_MSG_HOOK" ] && grep -q 'ai-handoff gate' "$COMMIT_MSG_HOOK" 2>/dev/null; then
+  warn "commit-msg hook already installed — skipping"
 else
-  if [ ! -f "$HOOK_FILE" ]; then
-    echo "#!/bin/sh" > "$HOOK_FILE"
-    chmod +x "$HOOK_FILE"
+  if [ ! -f "$COMMIT_MSG_HOOK" ]; then
+    echo "#!/bin/sh" > "$COMMIT_MSG_HOOK"
+    chmod +x "$COMMIT_MSG_HOOK"
   fi
 
-  cat >> "$HOOK_FILE" <<'HOOK_BODY'
+  cat >> "$COMMIT_MSG_HOOK" <<'HOOK_BODY'
 
-# ai-handoff gate
+# ai-handoff gate — installed by ai-handoff/install.sh
 _RBC_GATE=".claude/review/review_gate.py"
 if [ -f "$_RBC_GATE" ]; then
-  # Allow [skip-review] commits through (COMMIT_EDITMSG is available for
-  # interactive commits; GIT_SKIP_REVIEW=1 covers scripted bypasses)
-  _RBC_MSG=$(cat "${GIT_DIR:-.git}/COMMIT_EDITMSG" 2>/dev/null || true)
-  if echo "$_RBC_MSG" | grep -q '\[skip-review\]'; then
-    true
-  elif [ "${GIT_SKIP_REVIEW:-}" = "1" ]; then
+  if [ "${GIT_SKIP_REVIEW:-}" = "1" ]; then
     true
   else
-    _RBC_STATUS=$(python3 "$_RBC_GATE" status 2>/dev/null)
-    _RBC_ALLOW=$(echo "$_RBC_STATUS" | python3 -c "
+    # $1 is the commit-msg file — read the actual message being committed
+    _RBC_MSG=$(cat "$1" 2>/dev/null || true)
+    if echo "$_RBC_MSG" | grep -q '\[skip-review\]'; then
+      python3 "$_RBC_GATE" log-skip --message "$_RBC_MSG" 2>/dev/null || true
+    else
+      _RBC_STATUS=$(python3 "$_RBC_GATE" status 2>/dev/null)
+      _RBC_ALLOW=$(echo "$_RBC_STATUS" | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
 print('yes' if d.get('would_allow_commit') else 'no')
 " 2>/dev/null)
-    if [ "$_RBC_ALLOW" = "no" ]; then
-      echo ""
-      echo "┌──────────────────────────────────────────────────────────────┐"
-      echo "│  REVIEW REQUIRED                                              │"
-      echo "│                                                               │"
-      echo "│  Run /ai-handoff in Claude Code, then commit.      │"
-      echo "│  Or use: git commit -m \"[skip-review] <message>\"            │"
-      echo "│                                                               │"
-      echo "│  Emergency override:                                          │"
-      echo "│    python3 .claude/review/review_gate.py mark \\              │"
-      echo "│      --mode override --reason \"<your reason>\"               │"
-      echo "└──────────────────────────────────────────────────────────────┘"
-      echo ""
-      exit 1
+      if [ "$_RBC_ALLOW" = "no" ]; then
+        echo ""
+        echo "┌──────────────────────────────────────────────────────────────┐"
+        echo "│  REVIEW REQUIRED                                              │"
+        echo "│                                                               │"
+        echo "│  Run /ai-handoff in Claude Code, then commit.                 │"
+        echo "│  Or use: git commit -m \"[skip-review] <message>\"            │"
+        echo "│                                                               │"
+        echo "│  Emergency override:                                          │"
+        echo "│    python3 .claude/review/review_gate.py mark \\              │"
+        echo "│      --mode override --reason \"<your reason>\"               │"
+        echo "└──────────────────────────────────────────────────────────────┘"
+        echo ""
+        exit 1
+      fi
     fi
   fi
 fi
+# end ai-handoff gate
 HOOK_BODY
 
-  ok "Appended to $HOOK_FILE"
+  ok "Appended ai-handoff gate to $COMMIT_MSG_HOOK"
 fi
 
 # ── update .gitignore ─────────────────────────────────────────────────────────
 
-GITIGNORE=".gitignore"
-IGNORE_ENTRIES=".claude/review/log.jsonl
-.claude/review/.last_review.json"
-
-for entry in ".claude/review/log.jsonl" ".claude/review/.last_review.json" ".claude/review/branches/"; do
-  if [ -f "$GITIGNORE" ] && grep -qF "$entry" "$GITIGNORE" 2>/dev/null; then
-    true
-  else
-    echo "$entry" >> "$GITIGNORE"
+for entry in ".claude/review/log.jsonl" ".claude/review/.last_review.json" \
+             ".claude/review/.quiz_session.json" ".claude/review/branches/"; do
+  if ! grep -qF "$entry" .gitignore 2>/dev/null; then
+    echo "$entry" >> .gitignore
   fi
 done
 ok "Updated .gitignore"
@@ -276,5 +254,5 @@ echo "  Customize thresholds:  edit $CONFIG"
 echo "  Skip a commit:         git commit -m \"[skip-review] message\""
 echo "  Manual override:       python3 $DEST_REVIEW/review_gate.py mark --mode override --reason \"...\""
 echo ""
-echo "  Reload Claude Code (or open /hooks) to activate the PreToolUse hook."
+echo "  Reload Claude Code (or open /hooks) to activate the PreToolUse hooks."
 echo ""

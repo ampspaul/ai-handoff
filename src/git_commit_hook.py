@@ -7,23 +7,36 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 data = json.load(sys.stdin)
-cmd  = data.get("tool_input", {}).get("command", "")
+cmd = data.get("tool_input", {}).get("command", "")
 
-if not re.search(r"\bgit\s+commit\b", cmd):
+# Block mark --mode quiz without a session token (prevents Claude self-certifying).
+if re.search(r"review_gate\.py\s+mark", cmd) and "--mode quiz" in cmd and "--token" not in cmd:
+    out = {
+        "continue": False,
+        "stopReason": (
+            "mark --mode quiz requires --token. "
+            "Run `python3 .claude/review/review_gate.py start-quiz` first "
+            "and pass its token to mark."
+        ),
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "quiz mark requires a session token from start-quiz",
+        },
+    }
+    print(json.dumps(out))
+    sys.exit(0)
+
+if not re.search(r"\bgit(?:\s+(?:-[a-zA-Z](?:\s+\S+)?|--[a-z][\w-]*))*\s+commit\b", cmd):
     sys.exit(0)
 
 if "[skip-review]" in cmd:
     sys.exit(0)
 
-gate = Path(".claude/review/review_gate.py")
-if not gate.exists():
-    sys.exit(0)
-
 result = subprocess.run(
-    ["python3", str(gate), "status"],
+    ["python3", ".claude/review/review_gate.py", "status"],
     capture_output=True,
     text=True,
 )

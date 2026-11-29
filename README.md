@@ -60,14 +60,14 @@ git commit -m "[skip-review] fix button label typo"
 
 - Python 3.9+
 - Claude Code CLI
-- `gh` CLI (optional — for PR description updates)
+- `gh` CLI (optional — for PR description updates and CI check)
 - Git repo
 
 ## Install
 
 **One-liner:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/install.sh | sh
 ```
 
 **Or clone and run locally:**
@@ -87,7 +87,7 @@ If no profile is given, the installer auto-detects your stack from files in the 
 ## Uninstall
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/uninstall.sh | sh
 ```
 
 Or from a local clone:
@@ -120,6 +120,7 @@ Edit `.claude/review/config.json` in your repo after installing:
 | `test_cmd` | Test command — leave blank to skip |
 | `scan_cmd` | Lint/security scan — leave blank to skip |
 | `risky_patterns` | Substrings matched against changed file paths — always requires review |
+| `excluded_files` | Glob patterns excluded from line counts and fingerprints (lockfiles, `*.min.js`, `dist/*`, etc.) |
 
 ## Language profiles
 
@@ -144,42 +145,55 @@ You can always change these in `config.json` after install.
 your-repo/
 ├── .claude/
 │   ├── commands/
-│   │   └── ai-handoff.md   ← slash command skill
+│   │   └── ai-handoff.md             ← slash command skill
 │   ├── review/
 │   │   ├── review_gate.py            ← gate script
-│   │   ├── git_commit_hook.py        ← PreToolUse hook script
+│   │   ├── git_commit_hook.py        ← PreToolUse hook (blocks Claude from committing without review)
+│   │   ├── gh_pr_hook.py             ← PreToolUse hook (injects review block into PR descriptions)
+│   │   ├── ci_check.py               ← CI check script (used by ai-handoff-check.yml)
 │   │   └── config.json               ← your customizable config
-│   └── settings.json                 ← PreToolUse hook registration (merged)
-└── .git/hooks/pre-commit             ← gate block appended (not replaced)
+│   └── settings.json                 ← PreToolUse hook registrations (merged, not replaced)
+└── .git/hooks/commit-msg             ← gate block appended (not replaced)
 ```
 
 Files added to `.gitignore` automatically:
 - `.claude/review/log.jsonl` — local audit log
 - `.claude/review/.last_review.json` — review state cache
+- `.claude/review/.quiz_session.json` — transient quiz token (auto-deleted after use)
+- `.claude/review/branches/` — per-branch review accumulation
 
 ## Safe to install alongside existing hooks
 
-- **`.claude/settings.json`** — the installer merges the new hook entry; existing hooks are preserved.
-- **`.git/hooks/pre-commit`** — the installer appends a guarded block; it never replaces an existing hook.
+- **`.claude/settings.json`** — the installer merges the new hook entries; existing hooks are preserved.
+- **`.git/hooks/commit-msg`** — the installer appends a guarded block; it never replaces an existing hook. Uses `commit-msg` (not `pre-commit`) so it does not conflict with linters or formatters.
 - **`.claude/commands/`** — each skill is a separate file; no naming conflicts unless you already have `ai-handoff.md`.
+
+## CI check (optional)
+
+Copy `.github/workflows/ai-handoff-check.yml` from this repo to yours. It runs on every PR and fails if any changed file matches a risky pattern but the PR description has no `## AI Handoff Reviews` section.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/.github/workflows/ai-handoff-check.yml \
+  -o .github/workflows/ai-handoff-check.yml
+```
 
 ## PR description updates
 
-After each completed review, the skill appends a block to the open PR description (if one exists):
+After each completed review, the skill updates the open PR description (replacing an existing section if present, appending if not):
 
 ```markdown
-## AI Code Review
+## AI Handoff Reviews
 
-**What changed:** ...
-**Files:** ...
-**Impact:** ...
-**Why:** ...
+*2 commit reviews, 1 commit skipped with [skip-review] recorded on this branch before merging*
 
-**Tests/Scan:** 42 passed · scan clean
+### Commit 1 — added debounce to search input
 
-### Q&A
-**Q1:** What happens if the token is null here?
-> The middleware returns 401 before reaching the handler ✓
+What changed: added debounce to search input. Files: SearchBar.tsx. Impact: fewer API calls. Why: user kept triggering on every keystroke; alternative was throttle but debounce fits better here.
+
+**Q&A**
+
+**Q1:** What happens if the debounce delay is set to 0?
+> It fires on every keystroke — same as before the fix ✓
 
 **Score:** 3/3 first-try correct · Reviewed 2026-11-28
 ```

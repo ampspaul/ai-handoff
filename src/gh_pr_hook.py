@@ -47,9 +47,14 @@ out = {
             f"BRANCH REVIEWS FOUND: Branch '{branch}' has {count} ai-handoff "
             f"review{'s' if count > 1 else ''} recorded across {count} "
             f"commit{'s' if count > 1 else ''}. "
-            f"You MUST append the following markdown block verbatim to the PR "
-            f"description (the --body argument) before creating or editing the PR. "
-            f"Do not summarise or shorten it.\n\n"
+            f"You MUST include the following markdown block verbatim in the PR "
+            f"description (the --body argument). "
+            f"If the existing body already contains a section starting with "
+            f"'## AI Handoff Reviews', replace that section (from the '---' "
+            f"separator immediately before the heading through the end of the body) "
+            f"with the block below. If no such section exists, append the block. "
+            f"Never add a second '## AI Handoff Reviews' section. "
+            f"Do not summarise or shorten the block.\n\n"
             f"{markdown}"
         ),
     }

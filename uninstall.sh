@@ -1,131 +1,104 @@
 #!/bin/sh
-# Review-Before-Commit uninstaller — removes everything install.sh added.
-# Usage: sh uninstall.sh
+# ai-handoff uninstaller — removes everything install.sh added.
+# Usage (local):  sh uninstall.sh
+# Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/uninstall.sh | sh
 
 set -e
 
-ok()   { echo "✓ $1"; }
-info() { echo "  $1"; }
+COMMIT_MSG_HOOK=".git/hooks/commit-msg"
+PRE_COMMIT_HOOK=".git/hooks/pre-commit"
+SETTINGS=".claude/settings.json"
+DEST_REVIEW=".claude/review"
+DEST_COMMANDS=".claude/commands"
 
 if [ ! -d ".git" ]; then
   echo "✗ Run this from your repo root (where .git lives)."
   exit 1
 fi
 
-echo "Uninstalling ai-handoff"
-echo "──────────────────────────────────"
+# Remove ai-handoff gate block from a hook file.
+# New format: bounded by "# ai-handoff gate" / "# end ai-handoff gate".
+# Legacy format (pre-commit): bounded by "# Review-Before-Commit gate" / unindented "fi".
+remove_gate_block() {
+  hook="$1"
+  if [ ! -f "$hook" ]; then return; fi
 
-# ── remove core files ─────────────────────────────────────────────────────────
-
-for f in \
-  ".claude/review/review_gate.py" \
-  ".claude/review/git_commit_hook.py" \
-  ".claude/review/gh_pr_hook.py" \
-  ".claude/review/config.json" \
-  ".claude/review/log.jsonl" \
-  ".claude/review/.last_review.json" \
-  ".claude/commands/ai-handoff.md"
-do
-  if [ -f "$f" ]; then
-    rm "$f"
-    ok "Removed $f"
+  if ! grep -q 'ai-handoff gate\|Review-Before-Commit gate' "$hook" 2>/dev/null; then
+    return
   fi
-done
 
-# Remove branches dir and .claude/review/ if now empty
-if [ -d ".claude/review/branches" ]; then
-  rm -rf ".claude/review/branches"
-  ok "Removed .claude/review/branches/"
-fi
-if [ -d ".claude/review" ] && [ -z "$(ls -A .claude/review)" ]; then
-  rmdir ".claude/review"
-  ok "Removed .claude/review/"
-fi
+  # If the file is entirely ours (our marker in first 3 lines), just remove it.
+  if head -3 "$hook" | grep -q 'ai-handoff gate\|Review-Before-Commit gate'; then
+    rm -f "$hook"
+    echo "✓ Removed $hook"
+    return
+  fi
 
-# ── remove PreToolUse hook from .claude/settings.json ────────────────────────
+  # Strip our block from an existing hook that had ours appended.
+  # New format: start marker → end marker; legacy: start marker → unindented fi.
+  tmpfile="${hook}.tmp.$$"
+  awk '
+    /^# (ai-handoff gate|Review-Before-Commit gate)/ { in_block=1; next }
+    in_block && /^# end ai-handoff gate$/ { in_block=0; next }
+    in_block && /^fi$/ { in_block=0; next }
+    !in_block { print }
+  ' "$hook" > "$tmpfile" && mv "$tmpfile" "$hook"
+  echo "✓ Removed ai-handoff gate block from $hook"
+}
 
-SETTINGS=".claude/settings.json"
-HOOK_CMD="python3 .claude/review/git_commit_hook.py"
+remove_gate_block "$COMMIT_MSG_HOOK"
+remove_gate_block "$PRE_COMMIT_HOOK"
 
+# Remove both hook entries from .claude/settings.json
 if [ -f "$SETTINGS" ]; then
-  python3 - "$SETTINGS" "$HOOK_CMD" <<'PYEOF'
+  python3 << 'PYEOF'
 import json, sys
-path     = sys.argv[1]
-hook_cmd = sys.argv[2]
-with open(path) as f:
-    d = json.load(f)
-pre = d.get("hooks", {}).get("PreToolUse", [])
-filtered = [
-    b for b in pre
-    if not any(hook_cmd in h.get("command", "") for h in b.get("hooks", []))
+from pathlib import Path
+
+p = Path(".claude/settings.json")
+with p.open() as f:
+    settings = json.load(f)
+
+to_remove = {
+    "python3 .claude/review/git_commit_hook.py",
+    "python3 .claude/review/gh_pr_hook.py",
+}
+
+pre = settings.get("hooks", {}).get("PreToolUse", [])
+pre = [
+    entry for entry in pre
+    if not any(h.get("command") in to_remove for h in entry.get("hooks", []))
 ]
-if filtered:
-    d["hooks"]["PreToolUse"] = filtered
-elif "PreToolUse" in d.get("hooks", {}):
-    del d["hooks"]["PreToolUse"]
-if not d.get("hooks"):
-    d.pop("hooks", None)
-# Remove file entirely if now empty
-if not d or d == {}:
-    import os; os.remove(path)
-    print("removed")
-else:
-    with open(path, "w") as f:
-        json.dump(d, f, indent=2)
-        f.write("\n")
-    print("updated")
+
+if "hooks" in settings:
+    if pre:
+        settings["hooks"]["PreToolUse"] = pre
+    elif "PreToolUse" in settings["hooks"]:
+        del settings["hooks"]["PreToolUse"]
+    if not settings["hooks"]:
+        del settings["hooks"]
+
+with p.open("w") as f:
+    json.dump(settings, f, indent=2)
+    f.write("\n")
+
+print("✓ Removed hook entries from .claude/settings.json")
 PYEOF
-  ok "Removed PreToolUse hook from $SETTINGS"
 fi
 
-# ── remove ai-handoff block from .git/hooks/pre-commit ─────────────
-
-HOOK_FILE=".git/hooks/pre-commit"
-MARKER="# ai-handoff gate"
-
-if [ -f "$HOOK_FILE" ] && grep -q "$MARKER" "$HOOK_FILE"; then
-  python3 - "$HOOK_FILE" "$MARKER" <<'PYEOF'
-import sys
-path   = sys.argv[1]
-marker = sys.argv[2]
-lines  = open(path).readlines()
-out, skip = [], False
-for line in lines:
-    if marker in line:
-        skip = True
-    if skip and line.strip() == "fi":
-        skip = False
-        continue
-    if not skip:
-        out.append(line)
-# If only the shebang remains, remove the file
-content = "".join(out).strip()
-if content in ("", "#!/bin/sh"):
-    import os; os.remove(path)
-else:
-    with open(path, "w") as f:
-        f.write("".join(out))
-PYEOF
-  ok "Removed gate block from $HOOK_FILE"
+# Remove installed files
+if [ -d "$DEST_REVIEW" ]; then
+  rm -f "$DEST_REVIEW/review_gate.py" \
+        "$DEST_REVIEW/git_commit_hook.py" \
+        "$DEST_REVIEW/gh_pr_hook.py" \
+        "$DEST_REVIEW/ci_check.py"
+  echo "✓ Removed core files from $DEST_REVIEW/"
 fi
 
-# ── remove .gitignore entries ─────────────────────────────────────────────────
-
-GITIGNORE=".gitignore"
-if [ -f "$GITIGNORE" ]; then
-  python3 - "$GITIGNORE" <<'PYEOF'
-import sys
-path  = sys.argv[1]
-lines = open(path).readlines()
-remove = {".claude/review/log.jsonl\n", ".claude/review/.last_review.json\n", ".claude/review/branches/\n"}
-out = [l for l in lines if l not in remove]
-with open(path, "w") as f:
-    f.writelines(out)
-PYEOF
-  ok "Cleaned .gitignore"
+if [ -f "$DEST_COMMANDS/ai-handoff.md" ]; then
+  rm -f "$DEST_COMMANDS/ai-handoff.md"
+  echo "✓ Removed $DEST_COMMANDS/ai-handoff.md"
 fi
 
 echo ""
-echo "──────────────────────────────────"
-echo "✓ ai-handoff uninstalled"
-echo ""
+echo "Done. Run 'sh install.sh' (or the one-liner) to reinstall."

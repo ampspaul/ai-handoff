@@ -1,0 +1,38 @@
+name: AI Handoff Check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  ai-handoff-check:
+    name: Require AI Handoff Review for risky changes
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get changed files
+        run: |
+          git diff --name-only origin/${{ github.base_ref }}...HEAD > /tmp/changed_files.txt
+          echo "Changed files:"
+          cat /tmp/changed_files.txt
+
+      - name: Get PR body
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr view ${{ github.event.pull_request.number }} --json body \
+            --jq '.body // ""' > /tmp/pr_body.txt
+
+      - name: Check AI Handoff Review
+        run: |
+          python3 .claude/review/ci_check.py \
+            --pr-body-file /tmp/pr_body.txt \
+            --changed-files-file /tmp/changed_files.txt
