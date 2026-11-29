@@ -31,6 +31,21 @@ The developer is claiming ownership of AI-generated code. `ai-handoff` makes tha
 
 The simplest version of this idea: *I understood what the AI wrote before committing.* That sentence is the entire purpose of this tool.
 
+## What this does and doesn't guarantee
+
+**What it does:**
+- Prompts the developer to explain the change and answer questions before every large or risky commit.
+- Records that a quiz happened (token, timestamp, score, Q&A) in a local audit log and in the PR description.
+- Blocks accidental commits when no review has been recorded for the current diff.
+
+**What it cannot do:**
+- Prove that a human actually understood anything. The AI asks the questions, grades the answers, and records the result. A cooperative but inattentive developer, or a non-compliant model, can produce a passing score without genuine understanding.
+- Prevent a motivated bypass. `git commit --no-verify`, `GIT_SKIP_REVIEW=1`, direct edits to `.claude/review/.last_review.json`, or removing the hook entirely all sidestep the local gates.
+- Match fingerprints in the CI check to specific commits. The fingerprints in the PR description come from staged-diff hashes at review time, not from commit SHAs, so the CI check can only verify that *a* review record exists — not that it covers *this* commit.
+
+**What reviewers can rely on:**
+- CI is the only check that runs outside the developer's machine. It verifies that an `## AI Handoff Reviews` block with a fingerprint marker is present in the PR. Even that is a record-exists check, not a proof of understanding.
+
 ## How it works
 
 ```
@@ -201,3 +216,15 @@ What changed: added debounce to search input. Files: SearchBar.tsx. Impact: fewe
 ## Audit log
 
 Every review is appended to `.claude/review/log.jsonl` (gitignored). Each entry includes timestamp, fingerprint, files, lines changed, score, explanation, and full Q&A.
+
+## Testing
+
+Run the Python unit tests:
+```bash
+python3 -m pytest -q tests/
+```
+
+Run the shell integration test (creates a temp git repo, installs, exercises the hook, uninstalls):
+```bash
+sh tests/test_install.sh
+```

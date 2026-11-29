@@ -23,12 +23,12 @@ remove_gate_block() {
   hook="$1"
   if [ ! -f "$hook" ]; then return; fi
 
-  if ! grep -q 'ai-handoff gate\|Review-Before-Commit gate' "$hook" 2>/dev/null; then
+  if ! grep -qE 'ai-handoff gate|Review-Before-Commit gate' "$hook" 2>/dev/null; then
     return
   fi
 
   # If the file is entirely ours (our marker in first 3 lines), just remove it.
-  if head -3 "$hook" | grep -q 'ai-handoff gate\|Review-Before-Commit gate'; then
+  if head -3 "$hook" | grep -qE 'ai-handoff gate|Review-Before-Commit gate'; then
     rm -f "$hook"
     echo "✓ Removed $hook"
     return
@@ -36,11 +36,15 @@ remove_gate_block() {
 
   # Strip our block from an existing hook that had ours appended.
   # New format: start marker → end marker; legacy: start marker → unindented fi.
+  # Use fi as sentinel only for legacy hooks without the # end marker.
   tmpfile="${hook}.tmp.$$"
-  awk '
-    /^# (ai-handoff gate|Review-Before-Commit gate)/ { in_block=1; next }
+  _has_end=0
+  grep -qE '^# end ai-handoff gate' "$hook" 2>/dev/null && _has_end=1
+  awk -v has_end="$_has_end" '
+    /^# ai-handoff gate/           { in_block=1; next }
+    /^# Review-Before-Commit gate/ { in_block=1; next }
     in_block && /^# end ai-handoff gate$/ { in_block=0; next }
-    in_block && /^fi$/ { in_block=0; next }
+    in_block && /^fi$/ && !has_end { in_block=0; next }
     !in_block { print }
   ' "$hook" > "$tmpfile" && mv "$tmpfile" "$hook"
   echo "✓ Removed ai-handoff gate block from $hook"
@@ -59,15 +63,19 @@ p = Path(".claude/settings.json")
 with p.open() as f:
     settings = json.load(f)
 
-to_remove = {
-    "python3 .claude/review/git_commit_hook.py",
-    "python3 .claude/review/gh_pr_hook.py",
-}
+# Match by substring so cwd-prefix wrappers are also removed.
+to_remove_substrings = [
+    "git_commit_hook.py",
+    "gh_pr_hook.py",
+]
 
 pre = settings.get("hooks", {}).get("PreToolUse", [])
 pre = [
     entry for entry in pre
-    if not any(h.get("command") in to_remove for h in entry.get("hooks", []))
+    if not any(
+        any(sub in h.get("command", "") for sub in to_remove_substrings)
+        for h in entry.get("hooks", [])
+    )
 ]
 
 if "hooks" in settings:

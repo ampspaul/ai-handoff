@@ -35,4 +35,5 @@ jobs:
         run: |
           python3 .claude/review/ci_check.py \
             --pr-body-file /tmp/pr_body.txt \
-            --changed-files-file /tmp/changed_files.txt
+            --changed-files-file /tmp/changed_files.txt \
+            --base-ref origin/${{ github.base_ref }}

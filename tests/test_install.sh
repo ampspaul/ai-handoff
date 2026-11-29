@@ -1,0 +1,195 @@
+#!/bin/sh
+# Integration test for install.sh / uninstall.sh.
+# Creates a temp git repo, installs ai-handoff, exercises the hook, then uninstalls.
+# Run from the ai-handoff repo root: sh tests/test_install.sh
+
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+TMPDIR="/tmp/ai-handoff-test-$$"
+PASS=0
+FAIL=0
+
+pass() { echo "✓ $1"; PASS=$((PASS + 1)); }
+fail() { echo "✗ FAIL: $1"; FAIL=$((FAIL + 1)); }
+
+# Note: use "$@" (not eval) so special characters like # are preserved.
+assert_true() {
+  label="$1"; shift
+  if "$@" >/dev/null 2>&1; then
+    pass "$label"
+  else
+    fail "$label"
+  fi
+}
+
+assert_false() {
+  label="$1"; shift
+  if "$@" >/dev/null 2>&1; then
+    fail "$label"
+  else
+    pass "$label"
+  fi
+}
+
+cleanup() {
+  cd /
+  rm -rf "$TMPDIR"
+}
+trap cleanup EXIT
+
+echo "── Setting up temp repo in $TMPDIR ──"
+mkdir -p "$TMPDIR"
+cd "$TMPDIR"
+git init -q
+git config user.email "test@example.com"
+git config user.name "Test"
+
+# ── Install ───────────────────────────────────────────────────────────────────
+
+echo ""
+echo "── Installing (profile: generic) ──"
+if sh "$REPO_DIR/install.sh" --profile generic >/dev/null 2>&1; then
+  echo "Install complete."
+else
+  fail "install.sh returned non-zero"
+  echo "Aborting: install failed."
+  exit 1
+fi
+
+# 1. commit-msg hook exists and contains our gate marker
+assert_true  "commit-msg hook created" test -f ".git/hooks/commit-msg"
+assert_true  "commit-msg hook has ai-handoff gate" \
+  grep -qE 'ai-handoff gate' .git/hooks/commit-msg
+
+# 2. settings.json has both hook commands
+assert_true  "settings.json has git_commit_hook" grep -q "git_commit_hook.py" .claude/settings.json
+assert_true  "settings.json has gh_pr_hook"      grep -q "gh_pr_hook.py"      .claude/settings.json
+
+# 3. .gitignore has log.jsonl
+assert_true  "gitignore has log.jsonl"            grep -q "log.jsonl" .gitignore
+
+# 4. commit-msg hook is valid shell syntax
+assert_true  "commit-msg hook passes sh -n"       sh -n .git/hooks/commit-msg
+
+# ── Large change requires review ──────────────────────────────────────────────
+
+echo ""
+echo "── Testing gate: large change ──"
+printf '%s\n' $(seq 1 25) > bigfile.txt
+git add bigfile.txt
+
+STATUS=$(python3 .claude/review/review_gate.py status 2>/dev/null)
+if echo "$STATUS" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+sys.exit(0 if not d.get('would_allow_commit') else 1)
+" 2>/dev/null; then
+  pass "large change (25 lines) requires review"
+else
+  fail "large change (25 lines) requires review"
+fi
+
+# ── [skip-review] commit passes ───────────────────────────────────────────────
+
+echo ""
+echo "── Testing skip-review commit ──"
+if git commit -m "[skip-review] test skip" >/dev/null 2>&1; then
+  pass "skip-review commit succeeds"
+else
+  fail "skip-review commit succeeds"
+fi
+
+# ── Small change passes ───────────────────────────────────────────────────────
+
+echo ""
+echo "── Testing small change ──"
+echo "one line" > small.txt
+git add small.txt
+
+STATUS=$(python3 .claude/review/review_gate.py status 2>/dev/null)
+if echo "$STATUS" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+sys.exit(0 if d.get('would_allow_commit') and d.get('reason') == 'small change' else 1)
+" 2>/dev/null; then
+  pass "1-line change is small change (would_allow_commit: true)"
+else
+  fail "1-line change is small change (would_allow_commit: true)"
+fi
+
+# ── Pre-commit migration ──────────────────────────────────────────────────────
+
+echo ""
+echo "── Testing pre-commit migration ──"
+
+# Case 1: pre-commit entirely ours → should be deleted
+mkdir -p .git/hooks
+cat > .git/hooks/pre-commit <<'HOOKEOF'
+#!/bin/sh
+# ai-handoff gate — installed by install.sh
+if true; then
+  echo "review required"
+  exit 1
+fi
+# end ai-handoff gate
+HOOKEOF
+chmod +x .git/hooks/pre-commit
+sh "$REPO_DIR/install.sh" --profile generic >/dev/null 2>&1 || true
+assert_false "pre-commit entirely ours: deleted after migration" test -f ".git/hooks/pre-commit"
+
+# Case 2: pre-commit with our block plus other content → keep other, strip ours
+cat > .git/hooks/pre-commit <<'HOOKEOF'
+#!/bin/sh
+# user existing hook
+echo "running linter"
+
+# ai-handoff gate — installed by install.sh
+if true; then
+  exit 1
+fi
+# end ai-handoff gate
+
+echo "lint done"
+HOOKEOF
+chmod +x .git/hooks/pre-commit
+sh "$REPO_DIR/install.sh" --profile generic >/dev/null 2>&1 || true
+if [ -f ".git/hooks/pre-commit" ]; then
+  if grep -q "running linter" .git/hooks/pre-commit && \
+     grep -q "lint done"      .git/hooks/pre-commit && \
+     ! grep -qE "ai-handoff gate" .git/hooks/pre-commit; then
+    pass "pre-commit with other content: gate stripped, rest kept"
+  else
+    fail "pre-commit with other content: gate stripped, rest kept"
+  fi
+  assert_true "stripped pre-commit passes sh -n" sh -n .git/hooks/pre-commit
+else
+  fail "pre-commit with other content: hook file should still exist"
+fi
+
+# Case 3: no pre-commit → none created by install
+rm -f .git/hooks/pre-commit
+sh "$REPO_DIR/install.sh" --profile generic >/dev/null 2>&1 || true
+assert_false "no pre-commit: install doesn't create one" test -f ".git/hooks/pre-commit"
+
+# ── Uninstall ─────────────────────────────────────────────────────────────────
+
+echo ""
+echo "── Uninstalling ──"
+sh "$REPO_DIR/uninstall.sh" >/dev/null 2>&1 || true
+
+assert_false "review_gate.py removed"     test -f ".claude/review/review_gate.py"
+assert_false "git_commit_hook.py removed" test -f ".claude/review/git_commit_hook.py"
+
+if [ -f ".git/hooks/commit-msg" ]; then
+  assert_false "commit-msg hook no longer has ai-handoff gate" \
+    grep -qE "ai-handoff gate" .git/hooks/commit-msg
+else
+  pass "commit-msg hook removed entirely"
+fi
+
+# ── Summary ───────────────────────────────────────────────────────────────────
+
+echo ""
+echo "────────────────────────────────────"
+echo "Results: $PASS passed, $FAIL failed"
+
+[ "$FAIL" = "0" ]

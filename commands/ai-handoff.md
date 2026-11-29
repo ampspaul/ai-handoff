@@ -1,5 +1,5 @@
 ---
-name: review-before-commit
+name: ai-handoff
 description: Use before committing code that Claude wrote or changed, when the developer asks to commit, ship or finish a change, or when the commit hook says "REVIEW REQUIRED". Runs tests and scan, explains the change, asks the developer a few short questions, then records the review so the commit is allowed.
 ---
 
@@ -139,7 +139,7 @@ Do not suggest skipping yourself, and do not argue. Overrides are logged in `.cl
 
 ## If the code changes during review
 
-If you edit code after the explanation, the fingerprint changes and the old review no longer counts. Re-run steps 1 and 2 for what changed, ask a question about the new part, then record the review again.
+If you edit code after the explanation, the fingerprint changes and the old review no longer counts. Run `start-quiz` again to get a new token bound to the updated diff, re-run steps 1 and 2, ask a question about the new part, then record the review again. Calling `mark` with the old token will be rejected with a "staged changes changed" error.
 
 ## Style
 

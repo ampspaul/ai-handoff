@@ -216,6 +216,12 @@ def _format_branch_markdown(reviews: list[dict]) -> str:
             lines.append(f"**Score:** {score} first-try correct · Reviewed {date}")
             lines.append("")
 
+    # Machine-readable marker for CI: list fingerprints of reviewed (non-skip) commits.
+    quiz_fps = [r.get("fingerprint", "") for r in quiz_reviews if r.get("fingerprint")]
+    if quiz_fps:
+        lines.append(f"<!-- ai-handoff: fingerprints={','.join(quiz_fps)} -->")
+        lines.append("")
+
     return "\n".join(lines)
 
 
@@ -313,6 +319,16 @@ def cmd_mark(args: argparse.Namespace) -> None:
             QUIZ_SESSION_FILE.unlink(missing_ok=True)
             print(json.dumps({"ok": False,
                                "error": "quiz session expired; run `review_gate.py start-quiz` again"}))
+            sys.exit(1)
+
+        # Verify the staged diff hasn't changed since start-quiz.
+        # Empty session fingerprint means no countable files were staged — treat as match.
+        session_fp = session.get("fingerprint", "")
+        if session_fp and session_fp != fp:
+            # Do NOT consume the token so the developer can fix staging and retry mark.
+            print(json.dumps({"ok": False,
+                               "error": "staged changes changed since start-quiz; "
+                                        "re-run the review and start-quiz again"}))
             sys.exit(1)
 
         QUIZ_SESSION_FILE.unlink(missing_ok=True)  # single-use: consume the token

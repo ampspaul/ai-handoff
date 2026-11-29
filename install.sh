@@ -157,16 +157,16 @@ if [ -f "$SETTINGS" ]; then
   ok "Merged PreToolUse hooks into $SETTINGS"
 else
   mkdir -p "$(dirname "$SETTINGS")"
-  cat > "$SETTINGS" <<JSON
-{
-  "hooks": {
-    "PreToolUse": [
-      {"matcher": "Bash", "hooks": [{"type": "command", "command": "$COMMIT_HOOK_CMD", "timeout": 15}]},
-      {"matcher": "Bash", "hooks": [{"type": "command", "command": "$PR_HOOK_CMD",    "timeout": 15}]}
-    ]
-  }
-}
-JSON
+  python3 - "$SETTINGS" "$COMMIT_HOOK_CMD" "$PR_HOOK_CMD" <<'PYEOF'
+import json, sys
+path, cmd1, cmd2 = sys.argv[1], sys.argv[2], sys.argv[3]
+d = {"hooks": {"PreToolUse": [
+    {"matcher": "Bash", "hooks": [{"type": "command", "command": cmd1, "timeout": 15}]},
+    {"matcher": "Bash", "hooks": [{"type": "command", "command": cmd2, "timeout": 15}]},
+]}}
+with open(path, "w") as f:
+    json.dump(d, f, indent=2); f.write("\n")
+PYEOF
   ok "Created $SETTINGS with PreToolUse hooks"
 fi
 
@@ -175,11 +175,28 @@ fi
 COMMIT_MSG_HOOK=".git/hooks/commit-msg"
 PRE_COMMIT_HOOK=".git/hooks/pre-commit"
 
-# Migrate: remove old pre-commit gate block if written entirely by us
-if [ -f "$PRE_COMMIT_HOOK" ]; then
-  if head -3 "$PRE_COMMIT_HOOK" | grep -q 'Review-Before-Commit gate\|ai-handoff gate'; then
-    rm -f "$PRE_COMMIT_HOOK"
+# Migrate: strip ai-handoff gate block from pre-commit wherever it appears.
+# If the remaining file is empty (only blank lines / shebang), delete it.
+if [ -f "$PRE_COMMIT_HOOK" ] && grep -qE 'ai-handoff gate|Review-Before-Commit gate' \
+   "$PRE_COMMIT_HOOK" 2>/dev/null; then
+  _MIGRATE_TMP="${PRE_COMMIT_HOOK}.migrate.$$"
+  # Use fi as block-end sentinel only for legacy hooks without the # end marker.
+  _HAS_END_MARKER=0
+  grep -qE '^# end ai-handoff gate' "$PRE_COMMIT_HOOK" 2>/dev/null && _HAS_END_MARKER=1
+  awk -v has_end="$_HAS_END_MARKER" '
+    /^# ai-handoff gate/           { in_block=1; next }
+    /^# Review-Before-Commit gate/ { in_block=1; next }
+    in_block && /^# end ai-handoff gate$/ { in_block=0; next }
+    in_block && /^fi$/ && !has_end { in_block=0; next }
+    !in_block { print }
+  ' "$PRE_COMMIT_HOOK" > "$_MIGRATE_TMP"
+  _REMAINING=$(grep -v '^\s*$' "$_MIGRATE_TMP" | grep -v '^#!/' | wc -l | tr -d ' ')
+  if [ "$_REMAINING" = "0" ]; then
+    rm -f "$PRE_COMMIT_HOOK" "$_MIGRATE_TMP"
     ok "Removed legacy pre-commit gate (migrated to commit-msg)"
+  else
+    mv "$_MIGRATE_TMP" "$PRE_COMMIT_HOOK"
+    ok "Stripped ai-handoff gate block from pre-commit (kept other hook content)"
   fi
 fi
 
@@ -255,4 +272,8 @@ echo "  Skip a commit:         git commit -m \"[skip-review] message\""
 echo "  Manual override:       python3 $DEST_REVIEW/review_gate.py mark --mode override --reason \"...\""
 echo ""
 echo "  Reload Claude Code (or open /hooks) to activate the PreToolUse hooks."
+echo ""
+echo "  Optional CI check (copy to your repo):"
+echo "    curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/.github/workflows/ai-handoff-check.yml \\"
+echo "      -o .github/workflows/ai-handoff-check.yml"
 echo ""

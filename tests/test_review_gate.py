@@ -451,6 +451,122 @@ class TestFingerprint:
 
 # ── hook regex ────────────────────────────────────────────────────────────────
 
+# ── quiz token fingerprint binding ───────────────────────────────────────────
+
+class TestQuizFingerprintBinding:
+    def _setup(self, monkeypatch, tmp_path, diff_content="diff --git a/src/foo.py"):
+        monkeypatch.setattr(rg, "CONFIG_FILE",       tmp_path / "config.json")
+        monkeypatch.setattr(rg, "LAST_REVIEW_FILE",  tmp_path / ".last_review.json")
+        monkeypatch.setattr(rg, "QUIZ_SESSION_FILE", tmp_path / ".quiz_session.json")
+        monkeypatch.setattr(rg, "LOG_FILE",          tmp_path / "log.jsonl")
+        monkeypatch.setattr(rg, "BRANCHES_DIR",      tmp_path / "branches")
+        monkeypatch.setattr(rg, "_run", lambda cmd: (
+            (0, "main") if "rev-parse" in cmd else
+            (0, "src/foo.py") if "--name-only" in cmd else
+            (0, "1 file changed, 50 insertions(+)") if "--shortstat" in cmd else
+            (0, diff_content)
+        ))
+
+    def test_matching_fingerprint_succeeds(self, monkeypatch, tmp_path):
+        import hashlib, io, sys as _sys
+        diff = "diff --git a/src/foo.py\n+some change"
+        fp = hashlib.sha256(diff.encode()).hexdigest()[:16]
+        self._setup(monkeypatch, tmp_path, diff_content=diff)
+        session = {"token": "tok1", "fingerprint": fp, "expires_at": time.time() + 600}
+        (tmp_path / ".quiz_session.json").write_text(json.dumps(session))
+
+        args = type("A", (), {
+            "mode": "quiz", "token": "tok1", "score": "3/3",
+            "summary": "s", "explanation": "", "qa": "",
+        })()
+        monkeypatch.setattr(_sys, "stdout", io.StringIO())
+        rg.cmd_mark(args)
+        assert not (tmp_path / ".quiz_session.json").exists()
+
+    def test_changed_fingerprint_rejected_token_not_consumed(self, monkeypatch, tmp_path):
+        import hashlib, io, sys as _sys
+        current_diff = "diff --git a/src/new_version.py"
+        old_diff = "diff --git a/src/old_version.py"
+        current_fp = hashlib.sha256(current_diff.encode()).hexdigest()[:16]
+        old_fp = hashlib.sha256(old_diff.encode()).hexdigest()[:16]
+        assert current_fp != old_fp
+
+        self._setup(monkeypatch, tmp_path, diff_content=current_diff)
+        session = {"token": "tok2", "fingerprint": old_fp, "expires_at": time.time() + 600}
+        (tmp_path / ".quiz_session.json").write_text(json.dumps(session))
+
+        args = type("A", (), {
+            "mode": "quiz", "token": "tok2", "score": "3/3",
+            "summary": "s", "explanation": "", "qa": "",
+        })()
+        captured = io.StringIO()
+        monkeypatch.setattr(_sys, "stdout", captured)
+        with pytest.raises(SystemExit):
+            rg.cmd_mark(args)
+        result = json.loads(captured.getvalue())
+        assert result["ok"] is False
+        assert "changed" in result["error"]
+        # Token NOT consumed — session file must still exist
+        assert (tmp_path / ".quiz_session.json").exists()
+
+    def test_empty_fingerprint_session_treated_as_match(self, monkeypatch, tmp_path):
+        import io, sys as _sys
+        self._setup(monkeypatch, tmp_path, diff_content="diff xyz")
+        # Empty fingerprint = no countable files at start-quiz time — always treat as match
+        session = {"token": "tok3", "fingerprint": "", "expires_at": time.time() + 600}
+        (tmp_path / ".quiz_session.json").write_text(json.dumps(session))
+
+        args = type("A", (), {
+            "mode": "quiz", "token": "tok3", "score": "3/3",
+            "summary": "s", "explanation": "", "qa": "",
+        })()
+        captured = io.StringIO()
+        monkeypatch.setattr(_sys, "stdout", captured)
+        rg.cmd_mark(args)
+        result = json.loads(captured.getvalue())
+        assert result["ok"] is True
+
+
+# ── _format_branch_markdown fingerprint marker ────────────────────────────────
+
+class TestFormatMarkdownFingerprint:
+    def test_fingerprint_marker_present(self):
+        reviews = [
+            {"mode": "quiz", "summary": "s", "timestamp": "2024-01-01T00:00:00Z",
+             "explanation": "", "qa": "", "score": "3/3", "fingerprint": "abc123"},
+        ]
+        md = rg._format_branch_markdown(reviews)
+        assert "<!-- ai-handoff: fingerprints=abc123 -->" in md
+
+    def test_multiple_fingerprints_in_marker(self):
+        reviews = [
+            {"mode": "quiz", "summary": "s1", "timestamp": "2024-01-01T00:00:00Z",
+             "explanation": "", "qa": "", "score": "3/3", "fingerprint": "aaa"},
+            {"mode": "quiz", "summary": "s2", "timestamp": "2024-01-02T00:00:00Z",
+             "explanation": "", "qa": "", "score": "3/3", "fingerprint": "bbb"},
+        ]
+        md = rg._format_branch_markdown(reviews)
+        assert "<!-- ai-handoff: fingerprints=aaa,bbb -->" in md
+
+    def test_skip_entries_excluded_from_marker(self):
+        reviews = [
+            {"mode": "quiz", "summary": "s", "timestamp": "2024-01-01T00:00:00Z",
+             "explanation": "", "qa": "", "score": "3/3", "fingerprint": "abc"},
+            {"mode": "skip", "message": "[skip-review] typo"},
+        ]
+        md = rg._format_branch_markdown(reviews)
+        # Only quiz fingerprint appears
+        assert "fingerprints=abc" in md
+        assert "skip" not in md.split("fingerprints=")[1].split("-->")[0]
+
+    def test_no_marker_when_no_quiz_fingerprints(self):
+        reviews = [{"mode": "skip", "message": "[skip-review] typo"}]
+        md = rg._format_branch_markdown(reviews)
+        assert "ai-handoff: fingerprints" not in md
+
+
+# ── hook regex ────────────────────────────────────────────────────────────────
+
 class TestHookRegex:
     PAT = r"\bgit(?:\s+(?:-[a-zA-Z](?:\s+\S+)?|--[a-z][\w-]*))*\s+commit\b"
 
