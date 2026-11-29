@@ -27,7 +27,7 @@ Use `build_cmd`, `test_cmd` and `scan_cmd` from the status output. If one is emp
 
 ## 2. Explain the change
 
-Write at most 150 words, in plain words, under four labels:
+Write 300–500 words, in plain words, under four labels:
 
 - **What changed:** one or two sentences.
 - **Files:** the files that changed, one short phrase each.
