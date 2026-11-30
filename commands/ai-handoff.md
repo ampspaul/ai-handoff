@@ -25,7 +25,9 @@ Use `build_cmd`, `test_cmd` and `scan_cmd` from the status output. If one is emp
 - Run the scan (linter, type check, security scan).
 - If anything fails, fix it first or tell the developer plainly what is failing. Do not start the questions until tests pass and no high-severity scan finding is open.
 
-## 2. Explain the change
+## 2. Read the diff and explain the change
+
+**Before writing the explanation**, run `git diff --cached` and read the full output. Every question you ask and every answer you grade must be anchored to this diff — not to your memory of what you wrote. If the diff is large, read the changed files at the relevant lines too.
 
 Write 300–500 words, in plain words, under four labels:
 
@@ -59,7 +61,13 @@ Good questions make the developer reason about the code:
 
 Avoid questions about syntax or trivia, yes/no questions, and anything the explanation you just wrote already answers word for word. Point to a specific file and line so the question is concrete.
 
-Grade by meaning, not wording. A partly right answer gets credit for the right part. Then:
+**Grading:** the goal is not to match a specific expected answer. The goal is to verify that the developer's mental model is consistent with what the diff actually does. Ask yourself: could someone who read and understood this diff have given this answer?
+
+- An answer that correctly describes intent, behavior, or consequence is correct — even if it uses different words or a different level of abstraction than the code.
+- An answer is wrong only if it contradicts what the code actually does.
+- A partly right answer gets credit for the part that is consistent with the diff.
+
+Then:
 
 - **Correct:** one short confirmation, next question.
 - **Wrong or unsure:** do not just give the answer. Give one hint and let them try again. If they are still stuck or say "just tell me", explain it clearly and then ask a simpler follow-up on the same point to check it landed.
