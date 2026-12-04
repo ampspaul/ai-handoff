@@ -131,7 +131,7 @@ if [ "$EDITOR" = "cursor" ]; then
   fetch_file "commands/ai-handoff-cursor.md" "$DEST_COMMANDS/ai-handoff.md"
   ok "Installed Cursor rules file to $DEST_COMMANDS/ai-handoff.md"
 else
-  fetch_file "commands/ai-handoff.md" "$DEST_COMMANDS/ai-handoff.md"
+  fetch_file "commands/ai-handoff-claude.md" "$DEST_COMMANDS/ai-handoff.md"
   ok "Installed slash command to $DEST_COMMANDS/ai-handoff.md"
 fi
 
