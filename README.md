@@ -70,6 +70,7 @@ Next git commit → passes through
 ```bash
 git commit -m "[skip-review] fix button label typo"
 ```
+The bypass is logged automatically — the commit message, files changed, and timestamp are recorded in the branch audit trail and appear in the PR description under **Skipped Commits**. Skips are visible to reviewers; they are not silent.
 
 ## Requirements
 
@@ -82,7 +83,7 @@ git commit -m "[skip-review] fix button label typo"
 
 **One-liner:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh | sh
 ```
 
 **Or clone and run locally:**
@@ -102,7 +103,7 @@ If no profile is given, the installer auto-detects your stack from files in the 
 ## Uninstall
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/uninstall.sh | sh
 ```
 
 Or from a local clone:
@@ -188,7 +189,7 @@ Files added to `.gitignore` automatically:
 Copy `.github/workflows/ai-handoff-check.yml` from this repo to yours. It runs on every PR and fails if any changed file matches a risky pattern but the PR description has no `## AI Handoff Reviews` section.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/.github/workflows/ai-handoff-check.yml \
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/.github/workflows/ai-handoff-check.yml \
   -o .github/workflows/ai-handoff-check.yml
 ```
 
@@ -211,11 +212,15 @@ What changed: added debounce to search input. Files: SearchBar.tsx. Impact: fewe
 > It fires on every keystroke — same as before the fix ✓
 
 **Score:** 3/3 first-try correct · Reviewed 2026-11-28
+
+### Skipped Commits
+
+- **[skip-review] fix button label typo** · 1 file · 2026-11-28 · `[skip-review]`
 ```
 
 ## Audit log
 
-Every review is appended to `.claude/review/log.jsonl` (gitignored). Each entry includes timestamp, fingerprint, files, lines changed, score, explanation, and full Q&A.
+Every review is appended to `.claude/review/log.jsonl` (gitignored). Each entry includes timestamp, fingerprint, files, lines changed, score, explanation, and full Q&A. `[skip-review]` bypasses are also logged with `"mode": "skip"` so the local trail is complete — nothing is silent.
 
 ## Testing
 
