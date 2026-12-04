@@ -150,7 +150,9 @@ sh uninstall.sh --editor claude-code
 
 ## Customize
 
-Works the same for both Claude Code and Cursor. Edit `.claude/review/config.json` in your repo after installing:
+Works the same for both editors. Edit the config in your repo after installing:
+- **Claude Code:** `.claude/review/config.json`
+- **Cursor:** `.ai-handoff/config.json`
 
 ```json
 {
@@ -216,13 +218,12 @@ your-repo/
 ├── .cursor/
 │   └── rules/
 │       └── ai-handoff.md             ← Cursor rules file (auto-applied by AI agent)
-├── .claude/
-│   └── review/
-│       ├── review_gate.py            ← gate script
-│       ├── git_commit_hook.py        ← installed but not wired (no PreToolUse in Cursor)
-│       ├── gh_pr_hook.py             ← installed but not wired (no PreToolUse in Cursor)
-│       ├── ci_check.py               ← CI check script
-│       └── config.json               ← your customizable config
+├── .ai-handoff/
+│   ├── review_gate.py                ← gate script
+│   ├── git_commit_hook.py            ← installed but not wired (no PreToolUse in Cursor)
+│   ├── gh_pr_hook.py                 ← installed but not wired (no PreToolUse in Cursor)
+│   ├── ci_check.py                   ← CI check script
+│   └── config.json                   ← your customizable config
 └── .git/hooks/commit-msg             ← gate block appended (primary enforcement in Cursor)
 ```
 
@@ -274,7 +275,11 @@ What changed: added debounce to search input. Files: SearchBar.tsx. Impact: fewe
 
 ## Audit log
 
-Every review is appended to `.claude/review/log.jsonl` (gitignored). Each entry includes timestamp, fingerprint, files, lines changed, score, explanation, and full Q&A. `[skip-review]` bypasses are also logged with `"mode": "skip"` so the local trail is complete — nothing is silent.
+Every review is appended to `log.jsonl` (gitignored) in the install directory:
+- **Claude Code:** `.claude/review/log.jsonl`
+- **Cursor:** `.ai-handoff/log.jsonl`
+
+Each entry includes timestamp, fingerprint, files, lines changed, score, explanation, and full Q&A. `[skip-review]` bypasses are also logged with `"mode": "skip"` so the local trail is complete — nothing is silent.
 
 ## Testing
 

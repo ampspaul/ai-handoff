@@ -67,8 +67,10 @@ fi
 
 if [ "$EDITOR" = "cursor" ]; then
   DEST_COMMANDS=".cursor/rules"
+  DEST_REVIEW=".ai-handoff"
 else
   DEST_COMMANDS=".claude/commands"
+  DEST_REVIEW=".claude/review"
 fi
 
 # ── auto-detect stack ─────────────────────────────────────────────────────────
@@ -239,8 +241,14 @@ else
   cat >> "$COMMIT_MSG_HOOK" <<'HOOK_BODY'
 
 # ai-handoff gate — installed by ai-handoff/install.sh
-_RBC_GATE=".claude/review/review_gate.py"
-if [ -f "$_RBC_GATE" ]; then
+# Supports both install paths: .ai-handoff/ (Cursor) and .claude/review/ (Claude Code)
+_RBC_GATE=""
+if [ -f ".ai-handoff/review_gate.py" ]; then
+  _RBC_GATE=".ai-handoff/review_gate.py"
+elif [ -f ".claude/review/review_gate.py" ]; then
+  _RBC_GATE=".claude/review/review_gate.py"
+fi
+if [ -n "$_RBC_GATE" ]; then
   if [ "${GIT_SKIP_REVIEW:-}" = "1" ]; then
     true
   else
@@ -265,7 +273,7 @@ print('yes' if d.get('would_allow_commit') else 'no')
         echo "│  Or: git commit -m \"[skip-review] <message>\"               │"
         echo "│                                                               │"
         echo "│  Emergency override:                                          │"
-        echo "│    python3 .claude/review/review_gate.py mark \\             │"
+        echo "│    python3 \"$_RBC_GATE\" mark \\                             │"
         echo "│      --mode override --reason \"<your reason>\"              │"
         echo "└──────────────────────────────────────────────────────────────┘"
         echo ""
@@ -282,8 +290,8 @@ fi
 
 # ── update .gitignore ─────────────────────────────────────────────────────────
 
-for entry in ".claude/review/log.jsonl" ".claude/review/.last_review.json" \
-             ".claude/review/.quiz_session.json" ".claude/review/branches/"; do
+for entry in "$DEST_REVIEW/log.jsonl" "$DEST_REVIEW/.last_review.json" \
+             "$DEST_REVIEW/.quiz_session.json" "$DEST_REVIEW/branches/"; do
   if ! grep -qF "$entry" .gitignore 2>/dev/null; then
     echo "$entry" >> .gitignore
   fi

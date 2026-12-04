@@ -8,7 +8,6 @@ set -e
 COMMIT_MSG_HOOK=".git/hooks/commit-msg"
 PRE_COMMIT_HOOK=".git/hooks/pre-commit"
 SETTINGS=".claude/settings.json"
-DEST_REVIEW=".claude/review"
 
 if [ ! -d ".git" ]; then
   echo "✗ Run this from your repo root (where .git lives)."
@@ -35,8 +34,10 @@ fi
 
 if [ "$EDITOR" = "cursor" ]; then
   DEST_COMMANDS=".cursor/rules"
+  DEST_REVIEW=".ai-handoff"
 else
   DEST_COMMANDS=".claude/commands"
+  DEST_REVIEW=".claude/review"
 fi
 
 # ── remove git hooks ──────────────────────────────────────────────────────────
