@@ -1,13 +1,12 @@
 #!/bin/sh
 # ai-handoff installer
-# Usage (local):  sh install.sh [--profile <python|nodejs|react|typescript|java|csharp|rust|generic>]
-# Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/install.sh | sh
+# Usage (local):  sh install.sh [--profile <python|nodejs|react|typescript|java|csharp|rust|generic>] [--editor <claude-code|cursor>]
+# Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh | sh
 
 set -e
 
-REPO_RAW="https://raw.githubusercontent.com/ampspaul/ai-handoff/master"
+REPO_RAW="https://raw.githubusercontent.com/ampspaul/ai-handoff/main"
 DEST_REVIEW=".claude/review"
-DEST_COMMANDS=".claude/commands"
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -43,12 +42,34 @@ fi
 # ── parse args ────────────────────────────────────────────────────────────────
 
 PROFILE=""
+EDITOR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --profile) PROFILE="$2"; shift 2 ;;
+    --editor)  EDITOR="$2";  shift 2 ;;
     *) shift ;;
   esac
 done
+
+# ── auto-detect editor ────────────────────────────────────────────────────────
+
+if [ -z "$EDITOR" ]; then
+  if [ -d ".cursor" ] || [ "$TERM_PROGRAM" = "cursor" ]; then
+    EDITOR="cursor"
+  else
+    EDITOR="claude-code"
+  fi
+fi
+
+if [ "$EDITOR" != "claude-code" ] && [ "$EDITOR" != "cursor" ]; then
+  abort "Unknown editor '$EDITOR'. Choose from: claude-code, cursor"
+fi
+
+if [ "$EDITOR" = "cursor" ]; then
+  DEST_COMMANDS=".cursor/rules"
+else
+  DEST_COMMANDS=".claude/commands"
+fi
 
 # ── auto-detect stack ─────────────────────────────────────────────────────────
 
@@ -90,7 +111,7 @@ if [ "$PROFILE_OK" = "0" ]; then
 fi
 
 echo ""
-echo "Installing ai-handoff (profile: $PROFILE)"
+echo "Installing ai-handoff (editor: $EDITOR, profile: $PROFILE)"
 echo "────────────────────────────────────────────────────"
 
 # ── copy core files ───────────────────────────────────────────────────────────
@@ -101,9 +122,16 @@ fetch_file "src/review_gate.py"     "$DEST_REVIEW/review_gate.py"
 fetch_file "src/git_commit_hook.py" "$DEST_REVIEW/git_commit_hook.py"
 fetch_file "src/gh_pr_hook.py"      "$DEST_REVIEW/gh_pr_hook.py"
 fetch_file "src/ci_check.py"        "$DEST_REVIEW/ci_check.py"
-fetch_file "commands/ai-handoff.md" "$DEST_COMMANDS/ai-handoff.md"
 chmod +x "$DEST_REVIEW/review_gate.py" "$DEST_REVIEW/ci_check.py"
 ok "Copied core files to $DEST_REVIEW/"
+
+if [ "$EDITOR" = "cursor" ]; then
+  fetch_file "commands/ai-handoff-cursor.md" "$DEST_COMMANDS/ai-handoff.md"
+  ok "Installed Cursor rules file to $DEST_COMMANDS/ai-handoff.md"
+else
+  fetch_file "commands/ai-handoff.md" "$DEST_COMMANDS/ai-handoff.md"
+  ok "Installed slash command to $DEST_COMMANDS/ai-handoff.md"
+fi
 
 # ── write config (merge profile into defaults, never overwrite existing) ──────
 
@@ -129,15 +157,16 @@ PYEOF
   ok "Created $CONFIG (profile: $PROFILE)"
 fi
 
-# ── merge PreToolUse hooks into .claude/settings.json ────────────────────────
+# ── merge PreToolUse hooks into .claude/settings.json (Claude Code only) ──────
 
-SETTINGS=".claude/settings.json"
-COMMIT_HOOK_CMD="cd \"\$(git rev-parse --show-toplevel 2>/dev/null || echo .)\" && python3 .claude/review/git_commit_hook.py"
-PR_HOOK_CMD="cd \"\$(git rev-parse --show-toplevel 2>/dev/null || echo .)\" && python3 .claude/review/gh_pr_hook.py"
+if [ "$EDITOR" = "claude-code" ]; then
+  SETTINGS=".claude/settings.json"
+  COMMIT_HOOK_CMD="cd \"\$(git rev-parse --show-toplevel 2>/dev/null || echo .)\" && python3 .claude/review/git_commit_hook.py"
+  PR_HOOK_CMD="cd \"\$(git rev-parse --show-toplevel 2>/dev/null || echo .)\" && python3 .claude/review/gh_pr_hook.py"
 
-_merge_hook() {
-  local sfile="$1" hcmd="$2"
-  python3 - "$sfile" "$hcmd" <<'PYEOF'
+  _merge_hook() {
+    local sfile="$1" hcmd="$2"
+    python3 - "$sfile" "$hcmd" <<'PYEOF'
 import json, sys
 path = sys.argv[1]; hook_cmd = sys.argv[2]
 with open(path) as f: d = json.load(f)
@@ -149,15 +178,15 @@ d.setdefault("hooks", {}).setdefault("PreToolUse", []).append(new_block)
 with open(path, "w") as f:
     json.dump(d, f, indent=2); f.write("\n")
 PYEOF
-}
+  }
 
-if [ -f "$SETTINGS" ]; then
-  _merge_hook "$SETTINGS" "$COMMIT_HOOK_CMD"
-  _merge_hook "$SETTINGS" "$PR_HOOK_CMD"
-  ok "Merged PreToolUse hooks into $SETTINGS"
-else
-  mkdir -p "$(dirname "$SETTINGS")"
-  python3 - "$SETTINGS" "$COMMIT_HOOK_CMD" "$PR_HOOK_CMD" <<'PYEOF'
+  if [ -f "$SETTINGS" ]; then
+    _merge_hook "$SETTINGS" "$COMMIT_HOOK_CMD"
+    _merge_hook "$SETTINGS" "$PR_HOOK_CMD"
+    ok "Merged PreToolUse hooks into $SETTINGS"
+  else
+    mkdir -p "$(dirname "$SETTINGS")"
+    python3 - "$SETTINGS" "$COMMIT_HOOK_CMD" "$PR_HOOK_CMD" <<'PYEOF'
 import json, sys
 path, cmd1, cmd2 = sys.argv[1], sys.argv[2], sys.argv[3]
 d = {"hooks": {"PreToolUse": [
@@ -167,7 +196,8 @@ d = {"hooks": {"PreToolUse": [
 with open(path, "w") as f:
     json.dump(d, f, indent=2); f.write("\n")
 PYEOF
-  ok "Created $SETTINGS with PreToolUse hooks"
+    ok "Created $SETTINGS with PreToolUse hooks"
+  fi
 fi
 
 # ── install commit-msg hook ───────────────────────────────────────────────────
@@ -176,11 +206,9 @@ COMMIT_MSG_HOOK=".git/hooks/commit-msg"
 PRE_COMMIT_HOOK=".git/hooks/pre-commit"
 
 # Migrate: strip ai-handoff gate block from pre-commit wherever it appears.
-# If the remaining file is empty (only blank lines / shebang), delete it.
 if [ -f "$PRE_COMMIT_HOOK" ] && grep -qE 'ai-handoff gate|Review-Before-Commit gate' \
    "$PRE_COMMIT_HOOK" 2>/dev/null; then
   _MIGRATE_TMP="${PRE_COMMIT_HOOK}.migrate.$$"
-  # Use fi as block-end sentinel only for legacy hooks without the # end marker.
   _HAS_END_MARKER=0
   grep -qE '^# end ai-handoff gate' "$PRE_COMMIT_HOOK" 2>/dev/null && _HAS_END_MARKER=1
   awk -v has_end="$_HAS_END_MARKER" '
@@ -232,12 +260,13 @@ print('yes' if d.get('would_allow_commit') else 'no')
         echo "┌──────────────────────────────────────────────────────────────┐"
         echo "│  REVIEW REQUIRED                                              │"
         echo "│                                                               │"
-        echo "│  Run /ai-handoff in Claude Code, then commit.                 │"
-        echo "│  Or use: git commit -m \"[skip-review] <message>\"            │"
+        echo "│  Claude Code: run /ai-handoff, then commit.                  │"
+        echo "│  Cursor:      let the AI agent run the review, then commit.  │"
+        echo "│  Or: git commit -m \"[skip-review] <message>\"               │"
         echo "│                                                               │"
         echo "│  Emergency override:                                          │"
-        echo "│    python3 .claude/review/review_gate.py mark \\              │"
-        echo "│      --mode override --reason \"<your reason>\"               │"
+        echo "│    python3 .claude/review/review_gate.py mark \\             │"
+        echo "│      --mode override --reason \"<your reason>\"              │"
         echo "└──────────────────────────────────────────────────────────────┘"
         echo ""
         exit 1
@@ -265,15 +294,20 @@ ok "Updated .gitignore"
 
 echo ""
 echo "────────────────────────────────────────────────────"
-echo "✓ ai-handoff installed"
+echo "✓ ai-handoff installed (editor: $EDITOR)"
 echo ""
 echo "  Customize thresholds:  edit $CONFIG"
 echo "  Skip a commit:         git commit -m \"[skip-review] message\""
 echo "  Manual override:       python3 $DEST_REVIEW/review_gate.py mark --mode override --reason \"...\""
 echo ""
-echo "  Reload Claude Code (or open /hooks) to activate the PreToolUse hooks."
+if [ "$EDITOR" = "cursor" ]; then
+  echo "  Cursor: the AI agent will follow .cursor/rules/ai-handoff.md automatically."
+  echo "  The git hook blocks commits at the shell level if no review is recorded."
+else
+  echo "  Reload Claude Code (or open /hooks) to activate the PreToolUse hooks."
+fi
 echo ""
 echo "  Optional CI check (copy to your repo):"
-echo "    curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/master/.github/workflows/ai-handoff-check.yml \\"
+echo "    curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/.github/workflows/ai-handoff-check.yml \\"
 echo "      -o .github/workflows/ai-handoff-check.yml"
 echo ""
