@@ -33,20 +33,26 @@ try:
 except json.JSONDecodeError:
     sys.exit(0)
 
-count    = summary.get("count", 0)
-markdown = summary.get("markdown", "")
-branch   = summary.get("branch", "")
+count      = summary.get("count", 0)
+skip_count = summary.get("skip_count", 0)
+markdown   = summary.get("markdown", "")
+branch     = summary.get("branch", "")
 
-if count == 0 or not markdown:
+if (count == 0 and skip_count == 0) or not markdown:
     sys.exit(0)
+
+parts = []
+if count:
+    parts.append(f"{count} ai-handoff review{'s' if count != 1 else ''}")
+if skip_count:
+    parts.append(f"{skip_count} skipped commit{'s' if skip_count != 1 else ''}")
+summary_line = " and ".join(parts)
 
 out = {
     "hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "additionalContext": (
-            f"BRANCH REVIEWS FOUND: Branch '{branch}' has {count} ai-handoff "
-            f"review{'s' if count > 1 else ''} recorded across {count} "
-            f"commit{'s' if count > 1 else ''}. "
+            f"BRANCH REVIEWS FOUND: Branch '{branch}' has {summary_line} recorded. "
             f"You MUST include the following markdown block verbatim in the PR "
             f"description (the --body argument). "
             f"If the existing body already contains a section starting with "

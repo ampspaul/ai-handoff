@@ -216,6 +216,16 @@ def _format_branch_markdown(reviews: list[dict]) -> str:
             lines.append(f"**Score:** {score} first-try correct · Reviewed {date}")
             lines.append("")
 
+    # List individual skip entries so reviewers can see exactly which commits bypassed review.
+    if skips:
+        lines += ["### Skipped Commits", ""]
+        for r in skips:
+            msg    = r.get("message") or "no message"
+            date   = (r.get("timestamp") or "")[:10]
+            n_files = len(r.get("files") or [])
+            lines.append(f"- **{msg}** · {n_files} file{'s' if n_files != 1 else ''} · {date} · `[skip-review]`")
+        lines.append("")
+
     # Machine-readable marker for CI: list fingerprints of reviewed (non-skip) commits.
     quiz_fps = [r.get("fingerprint", "") for r in quiz_reviews if r.get("fingerprint")]
     if quiz_fps:
