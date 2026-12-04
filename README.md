@@ -150,7 +150,7 @@ sh uninstall.sh --editor claude-code
 
 ## Customize
 
-Edit `.claude/review/config.json` in your repo after installing:
+Works the same for both Claude Code and Cursor. Edit `.claude/review/config.json` in your repo after installing:
 
 ```json
 {
