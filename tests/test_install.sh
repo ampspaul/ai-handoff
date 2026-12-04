@@ -186,6 +186,103 @@ else
   pass "commit-msg hook removed entirely"
 fi
 
+# ── Cursor install ────────────────────────────────────────────────────────────
+
+echo ""
+echo "── Testing Cursor install (--editor cursor) ──"
+
+CURSOR_TMPDIR="/tmp/ai-handoff-cursor-test-$$"
+mkdir -p "$CURSOR_TMPDIR"
+cd "$CURSOR_TMPDIR"
+git init -q
+git config user.email "test@example.com"
+git config user.name "Test"
+
+# Simulate a Cursor project by creating .cursor/ directory
+mkdir -p .cursor
+
+if sh "$REPO_DIR/install.sh" --profile generic --editor cursor >/dev/null 2>&1; then
+  echo "Cursor install complete."
+else
+  fail "cursor install.sh returned non-zero"
+fi
+
+# 1. Scripts installed to .ai-handoff/ not .claude/review/
+assert_true  "cursor: review_gate.py in .ai-handoff/"     test -f ".ai-handoff/review_gate.py"
+assert_true  "cursor: config.json in .ai-handoff/"        test -f ".ai-handoff/config.json"
+assert_false "cursor: no .claude/review/ created"         test -d ".claude/review"
+
+# 2. Rules file installed to .cursor/rules/
+assert_true  "cursor: .cursor/rules/ai-handoff.md exists" test -f ".cursor/rules/ai-handoff.md"
+assert_false "cursor: no .claude/commands/ created"       test -d ".claude/commands"
+
+# 3. No .claude/settings.json (PreToolUse hooks not for Cursor)
+assert_false "cursor: no .claude/settings.json created"   test -f ".claude/settings.json"
+
+# 4. commit-msg hook created and valid
+assert_true  "cursor: commit-msg hook created"            test -f ".git/hooks/commit-msg"
+assert_true  "cursor: commit-msg hook has ai-handoff gate" \
+  grep -qE 'ai-handoff gate' .git/hooks/commit-msg
+assert_true  "cursor: commit-msg hook passes sh -n"       sh -n .git/hooks/commit-msg
+
+# 5. commit-msg hook detects .ai-handoff/ path
+assert_true  "cursor: hook references .ai-handoff path" \
+  grep -q '\.ai-handoff/review_gate\.py' .git/hooks/commit-msg
+
+# 6. .gitignore uses .ai-handoff/ paths
+assert_true  "cursor: gitignore has .ai-handoff/log.jsonl" \
+  grep -q '\.ai-handoff/log\.jsonl' .gitignore
+assert_false "cursor: gitignore does not have .claude/review paths" \
+  grep -q '\.claude/review/log\.jsonl' .gitignore
+
+# 7. Gate works with .ai-handoff/ scripts
+printf '%s\n' $(seq 1 25) > bigfile.txt
+git add bigfile.txt
+STATUS=$(python3 .ai-handoff/review_gate.py status 2>/dev/null)
+if echo "$STATUS" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+sys.exit(0 if not d.get('would_allow_commit') else 1)
+" 2>/dev/null; then
+  pass "cursor: large change requires review"
+else
+  fail "cursor: large change requires review"
+fi
+
+# 8. [skip-review] commit passes
+if git commit -m "[skip-review] test cursor skip" >/dev/null 2>&1; then
+  pass "cursor: skip-review commit succeeds"
+else
+  fail "cursor: skip-review commit succeeds"
+fi
+
+# 9. Cursor rules file has no .claude/ references (only .ai-handoff/)
+if grep -q '\.claude/' .cursor/rules/ai-handoff.md 2>/dev/null; then
+  fail "cursor: rules file contains .claude/ references"
+else
+  pass "cursor: rules file has no .claude/ references"
+fi
+
+# ── Cursor uninstall ───────────────────────────────────────────────────────────
+
+echo ""
+echo "── Uninstalling Cursor ──"
+sh "$REPO_DIR/uninstall.sh" --editor cursor >/dev/null 2>&1 || true
+
+assert_false "cursor: review_gate.py removed"           test -f ".ai-handoff/review_gate.py"
+assert_false "cursor: git_commit_hook.py removed"       test -f ".ai-handoff/git_commit_hook.py"
+assert_false "cursor: .cursor/rules/ai-handoff.md removed" test -f ".cursor/rules/ai-handoff.md"
+
+if [ -f ".git/hooks/commit-msg" ]; then
+  assert_false "cursor: commit-msg hook no longer has ai-handoff gate" \
+    grep -qE "ai-handoff gate" .git/hooks/commit-msg
+else
+  pass "cursor: commit-msg hook removed entirely"
+fi
+
+rm -rf "$CURSOR_TMPDIR"
+cd /
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 
 echo ""
