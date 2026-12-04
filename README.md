@@ -1,14 +1,14 @@
 # ai-handoff
 
-A Claude Code skill that ensures developers understand every AI-written change before it enters the repository.
+A tool for Claude Code and Cursor that ensures developers understand every AI-written change before it enters the repository.
 
-When Claude tries to `git commit`, a hook intercepts it, checks the size and risk of the staged diff, and — if review is required — runs an interactive quiz: explain the change, ask 3–5 targeted questions, record answers. The commit is only allowed once the developer has demonstrated understanding.
+When the AI tries to `git commit`, a hook intercepts it, checks the size and risk of the staged diff, and — if review is required — runs an interactive quiz: explain the change, ask 3–5 targeted questions, record answers. The commit is only allowed once the developer has demonstrated understanding.
 
 ## Why ai-handoff exists
 
 AI is writing code faster than developers can understand it. That is not a complaint — it is the point. But somewhere in that speed, something quietly breaks.
 
-A developer asks Claude to implement a feature. Claude writes 400 lines across six files, explains what it did in a paragraph, and asks: "Want me to commit this?" The developer skims the summary, says yes, and the code ships. The tests pass. The PR gets approved. Nobody catches that the developer could not have explained what the new middleware actually does, or what would happen if the token expired mid-request, or why the retry logic runs before the cache check.
+A developer asks an AI to implement a feature. The AI writes 400 lines across six files, explains what it did in a paragraph, and asks: "Want me to commit this?" The developer skims the summary, says yes, and the code ships. The tests pass. The PR gets approved. Nobody catches that the developer could not have explained what the new middleware actually does, or what would happen if the token expired mid-request, or why the retry logic runs before the cache check.
 
 That is the gap `ai-handoff` fills.
 
@@ -228,16 +228,19 @@ your-repo/
 ```
 
 Files added to `.gitignore` automatically:
-- `.claude/review/log.jsonl` — local audit log
-- `.claude/review/.last_review.json` — review state cache
-- `.claude/review/.quiz_session.json` — transient quiz token (auto-deleted after use)
-- `.claude/review/branches/` — per-branch review accumulation
+
+| | Claude Code | Cursor |
+|---|---|---|
+| Audit log | `.claude/review/log.jsonl` | `.ai-handoff/log.jsonl` |
+| Review cache | `.claude/review/.last_review.json` | `.ai-handoff/.last_review.json` |
+| Quiz token | `.claude/review/.quiz_session.json` | `.ai-handoff/.quiz_session.json` |
+| Branch reviews | `.claude/review/branches/` | `.ai-handoff/branches/` |
 
 ## Safe to install alongside existing hooks
 
-- **`.claude/settings.json`** — the installer merges the new hook entries; existing hooks are preserved.
 - **`.git/hooks/commit-msg`** — the installer appends a guarded block; it never replaces an existing hook. Uses `commit-msg` (not `pre-commit`) so it does not conflict with linters or formatters.
-- **`.claude/commands/`** — each skill is a separate file; no naming conflicts unless you already have `ai-handoff.md`.
+- **`.claude/settings.json`** (Claude Code only) — the installer merges the new hook entries; existing hooks are preserved.
+- **`.claude/commands/`** (Claude Code) / **`.cursor/rules/`** (Cursor) — each skill is a separate file; no naming conflicts unless you already have `ai-handoff.md`.
 
 ## CI check (optional)
 
@@ -288,7 +291,9 @@ Run the Python unit tests:
 python3 -m pytest -q tests/
 ```
 
-Run the shell integration test (creates a temp git repo, installs, exercises the hook, uninstalls):
+Run the shell integration tests (creates temp git repos, installs, exercises the hook, uninstalls — covers both Claude Code and Cursor):
 ```bash
 sh tests/test_install.sh
 ```
+
+The integration test suite runs 35 assertions: 19 for Claude Code and 16 for Cursor, covering install paths, file locations, git hook behavior, gate enforcement, skip-review logging, rules file content, and uninstall cleanup.
