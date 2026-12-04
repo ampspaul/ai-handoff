@@ -19,7 +19,7 @@ Run `python3 .claude/review/review_gate.py status`.
 
 ## 1. Run, test, scan
 
-Use `build_cmd`, `test_cmd` and `scan_cmd` from the status output. If one is empty, find the project's own command (package.json scripts, Makefile, pyproject, CLAUDE.md). Ask the developer once if it is unclear, and suggest saving it in `.claude/review/config.json`.
+Use `build_cmd`, `test_cmd` and `scan_cmd` from the status output. If one is empty, find the project's own command (package.json scripts, Makefile, pyproject, project docs). Ask the developer once if it is unclear, and suggest saving it in `.claude/review/config.json`.
 
 - Run the build and tests. If new logic has no test, write one and run it.
 - Run the scan (linter, type check, security scan).

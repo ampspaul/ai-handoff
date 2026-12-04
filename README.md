@@ -48,16 +48,36 @@ The simplest version of this idea: *I understood what the AI wrote before commit
 
 ## How it works
 
+**Claude Code**
 ```
-Claude runs: git commit -m "..."
+AI runs: git commit -m "..."
       ↓
 PreToolUse hook fires → review_gate.py status
       ↓
 Large diff or risky files?
   No  → commit passes through
-  Yes → Claude denied, told to run /ai-handoff
+  Yes → AI denied, told to run /ai-handoff
       ↓
 /ai-handoff skill:
+  1. Run tests + scan
+  2. Explain the change (what/files/impact/why)
+  3. Ask 3–5 questions, one at a time
+  4. Record review → update PR description
+      ↓
+Next git commit → passes through
+```
+
+**Cursor**
+```
+AI runs: git commit -m "..."
+      ↓
+commit-msg git hook fires → review_gate.py status
+      ↓
+Large diff or risky files?
+  No  → commit passes through
+  Yes → commit blocked at shell level
+      ↓
+AI agent follows .cursor/rules/ai-handoff.md:
   1. Run tests + scan
   2. Explain the change (what/files/impact/why)
   3. Ask 3–5 questions, one at a time
@@ -75,15 +95,24 @@ The bypass is logged automatically — the commit message, files changed, and ti
 ## Requirements
 
 - Python 3.9+
-- Claude Code CLI
+- Claude Code CLI or Cursor
 - `gh` CLI (optional — for PR description updates and CI check)
 - Git repo
 
 ## Install
 
-**One-liner:**
+**Same one-liner for both Claude Code and Cursor — editor is auto-detected:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh \
+  -o /tmp/ai-handoff-install.sh && sh /tmp/ai-handoff-install.sh
+```
+
+The installer detects your editor from the `.cursor/` directory or `TERM_PROGRAM` environment variable and installs the right files automatically.
+
+**Force a specific editor:**
+```bash
+sh install.sh --editor cursor      # force Cursor
+sh install.sh --editor claude-code # force Claude Code
 ```
 
 **Or clone and run locally:**
@@ -102,13 +131,21 @@ If no profile is given, the installer auto-detects your stack from files in the 
 
 ## Uninstall
 
+Same command for both editors — editor is auto-detected:
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/uninstall.sh \
+  -o /tmp/ai-handoff-uninstall.sh && sh /tmp/ai-handoff-uninstall.sh
 ```
 
 Or from a local clone:
 ```bash
 sh ../ai-handoff/uninstall.sh
+```
+
+**Force a specific editor:**
+```bash
+sh uninstall.sh --editor cursor
+sh uninstall.sh --editor claude-code
 ```
 
 ## Customize
@@ -157,19 +194,36 @@ You can always change these in `config.json` after install.
 
 ## What gets installed
 
+**Claude Code**
 ```
 your-repo/
 ├── .claude/
 │   ├── commands/
-│   │   └── ai-handoff.md             ← slash command skill
+│   │   └── ai-handoff.md             ← slash command skill (/ai-handoff)
 │   ├── review/
 │   │   ├── review_gate.py            ← gate script
-│   │   ├── git_commit_hook.py        ← PreToolUse hook (blocks Claude from committing without review)
-│   │   ├── gh_pr_hook.py             ← PreToolUse hook (injects review block into PR descriptions)
-│   │   ├── ci_check.py               ← CI check script (used by ai-handoff-check.yml)
+│   │   ├── git_commit_hook.py        ← PreToolUse hook (blocks commits without review)
+│   │   ├── gh_pr_hook.py             ← PreToolUse hook (injects review block into PRs)
+│   │   ├── ci_check.py               ← CI check script
 │   │   └── config.json               ← your customizable config
 │   └── settings.json                 ← PreToolUse hook registrations (merged, not replaced)
 └── .git/hooks/commit-msg             ← gate block appended (not replaced)
+```
+
+**Cursor**
+```
+your-repo/
+├── .cursor/
+│   └── rules/
+│       └── ai-handoff.md             ← Cursor rules file (auto-applied by AI agent)
+├── .claude/
+│   └── review/
+│       ├── review_gate.py            ← gate script
+│       ├── git_commit_hook.py        ← installed but not wired (no PreToolUse in Cursor)
+│       ├── gh_pr_hook.py             ← installed but not wired (no PreToolUse in Cursor)
+│       ├── ci_check.py               ← CI check script
+│       └── config.json               ← your customizable config
+└── .git/hooks/commit-msg             ← gate block appended (primary enforcement in Cursor)
 ```
 
 Files added to `.gitignore` automatically:
