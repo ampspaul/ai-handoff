@@ -33,7 +33,17 @@ jobs:
 
       - name: Check AI Handoff Review
         run: |
-          python3 .claude/review/ci_check.py \
+          CI_CHECK=""
+          if [ -f ".claude/review/ci_check.py" ]; then
+            CI_CHECK=".claude/review/ci_check.py"
+          elif [ -f ".ai-handoff/ci_check.py" ]; then
+            CI_CHECK=".ai-handoff/ci_check.py"
+          fi
+          if [ -z "$CI_CHECK" ]; then
+            echo "ci_check.py not found — skipping"
+            exit 0
+          fi
+          python3 "$CI_CHECK" \
             --pr-body-file /tmp/pr_body.txt \
             --changed-files-file /tmp/changed_files.txt \
             --base-ref origin/${{ github.base_ref }}

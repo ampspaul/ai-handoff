@@ -170,15 +170,19 @@ def _format_branch_markdown(reviews: list[dict]) -> str:
     if not reviews:
         return ""
 
-    quiz_reviews = [r for r in reviews if r.get("mode", "quiz") != "skip"]
+    quiz_reviews = [r for r in reviews if r.get("mode", "quiz") not in ("skip", "override")]
     skips        = [r for r in reviews if r.get("mode") == "skip"]
+    overrides    = [r for r in reviews if r.get("mode") == "override"]
 
     n = len(quiz_reviews)
     s = len(skips)
+    o = len(overrides)
 
     header_detail = f"*{n} commit review{'s' if n != 1 else ''}"
     if s:
         header_detail += f", {s} commit{'s' if s != 1 else ''} skipped with [skip-review]"
+    if o:
+        header_detail += f", {o} emergency override{'s' if o != 1 else ''}"
     header_detail += " recorded on this branch before merging*"
 
     lines: list[str] = [
@@ -224,6 +228,15 @@ def _format_branch_markdown(reviews: list[dict]) -> str:
             date   = (r.get("timestamp") or "")[:10]
             n_files = len(r.get("files") or [])
             lines.append(f"- **{msg}** · {n_files} file{'s' if n_files != 1 else ''} · {date} · `[skip-review]`")
+        lines.append("")
+
+    if overrides:
+        lines += ["### Emergency Overrides", ""]
+        for r in overrides:
+            reason  = r.get("reason") or "no reason given"
+            date    = (r.get("timestamp") or "")[:10]
+            n_files = len(r.get("files") or [])
+            lines.append(f"- **{reason}** · {n_files} file{'s' if n_files != 1 else ''} · {date} · `override`")
         lines.append("")
 
     # Machine-readable marker for CI: list fingerprints of reviewed (non-skip) commits.
@@ -277,14 +290,22 @@ def cmd_status() -> None:
 def cmd_start_quiz() -> None:
     """Generate a single-use session token for mark --mode quiz."""
     files, lines, fp = _staged_info()
+
+    # Reject if there are no countable staged changes — an empty fingerprint would let
+    # a token issued now authorize a completely different diff staged later.
+    if not fp:
+        print(json.dumps({"ok": False,
+                           "error": "no staged changes to review; stage your files first"}))
+        sys.exit(1)
+
     token = secrets.token_hex(16)
     expires_at = datetime.now(timezone.utc).timestamp() + 600  # 10-minute TTL
 
     session = {
-        "token":      token,
+        "token":       token,
         "fingerprint": fp,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "expires_at": expires_at,
+        "created_at":  datetime.now(timezone.utc).isoformat(),
+        "expires_at":  expires_at,
     }
     QUIZ_SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
     with QUIZ_SESSION_FILE.open("w") as f:
@@ -332,9 +353,8 @@ def cmd_mark(args: argparse.Namespace) -> None:
             sys.exit(1)
 
         # Verify the staged diff hasn't changed since start-quiz.
-        # Empty session fingerprint means no countable files were staged — treat as match.
         session_fp = session.get("fingerprint", "")
-        if session_fp and session_fp != fp:
+        if session_fp != fp:
             # Do NOT consume the token so the developer can fix staging and retry mark.
             print(json.dumps({"ok": False,
                                "error": "staged changes changed since start-quiz; "
@@ -385,6 +405,16 @@ def cmd_mark(args: argparse.Namespace) -> None:
             "mode":        "override",
             "reason":      args.reason,
         }
+        override_reviews = _load_branch_reviews()
+        override_reviews.append({
+            "timestamp":   ts,
+            "mode":        "override",
+            "reason":      args.reason,
+            "files":       files,
+            "lines":       lines,
+            "fingerprint": fp,
+        })
+        _save_branch_reviews(override_reviews)
 
     else:
         print(json.dumps({"ok": False, "error": f"unknown mode: {args.mode}"}))
@@ -436,14 +466,16 @@ def cmd_log_skip(args: argparse.Namespace) -> None:
 def cmd_branch_summary() -> None:
     reviews = _load_branch_reviews()
     markdown = _format_branch_markdown(reviews)
-    quiz_count = sum(1 for r in reviews if r.get("mode", "quiz") != "skip")
-    skip_count = sum(1 for r in reviews if r.get("mode") == "skip")
+    quiz_count     = sum(1 for r in reviews if r.get("mode", "quiz") not in ("skip", "override"))
+    skip_count     = sum(1 for r in reviews if r.get("mode") == "skip")
+    override_count = sum(1 for r in reviews if r.get("mode") == "override")
     print(json.dumps({
-        "branch":     _branch_name(),
-        "count":      quiz_count,
-        "skip_count": skip_count,
-        "reviews":    reviews,
-        "markdown":   markdown,
+        "branch":         _branch_name(),
+        "count":          quiz_count,
+        "skip_count":     skip_count,
+        "override_count": override_count,
+        "reviews":        reviews,
+        "markdown":       markdown,
     }))
 
 

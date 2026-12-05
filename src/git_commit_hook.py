@@ -94,13 +94,8 @@ def check_command(cmd: str, gate_status_fn=None) -> dict | None:
         return None
 
     if "[skip-review]" in cmd:
-        # Extract commit message for audit trail — try -m "..." then -m '...'
-        m = re.search(r'-m\s+"([^"]*)"', cmd) or re.search(r"-m\s+'([^']*)'", cmd)
-        msg = m.group(1) if m else cmd[:120]
-        subprocess.run(
-            ["python3", ".claude/review/review_gate.py", "log-skip", "--message", msg],
-            capture_output=True,
-        )
+        # Let the commit-msg git hook own log-skip — it runs for all editors and avoids
+        # double logging when both PreToolUse hook and git hook fire for the same commit.
         return None
 
     if gate_status_fn is not None:

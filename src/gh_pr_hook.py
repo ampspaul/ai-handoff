@@ -33,12 +33,13 @@ try:
 except json.JSONDecodeError:
     sys.exit(0)
 
-count      = summary.get("count", 0)
-skip_count = summary.get("skip_count", 0)
-markdown   = summary.get("markdown", "")
-branch     = summary.get("branch", "")
+count          = summary.get("count", 0)
+skip_count     = summary.get("skip_count", 0)
+override_count = summary.get("override_count", 0)
+markdown       = summary.get("markdown", "")
+branch         = summary.get("branch", "")
 
-if (count == 0 and skip_count == 0) or not markdown:
+if (count == 0 and skip_count == 0 and override_count == 0) or not markdown:
     sys.exit(0)
 
 parts = []
@@ -46,6 +47,8 @@ if count:
     parts.append(f"{count} ai-handoff review{'s' if count != 1 else ''}")
 if skip_count:
     parts.append(f"{skip_count} skipped commit{'s' if skip_count != 1 else ''}")
+if override_count:
+    parts.append(f"{override_count} emergency override{'s' if override_count != 1 else ''}")
 summary_line = " and ".join(parts)
 
 out = {
