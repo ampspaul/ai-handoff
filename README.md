@@ -177,7 +177,7 @@ Works the same for both editors. Edit the config in your repo after installing:
 | `test_cmd` | Test command — leave blank to skip |
 | `scan_cmd` | Lint/security scan — leave blank to skip |
 | `risky_patterns` | Substrings matched against changed file paths — always requires review |
-| `excluded_files` | Glob patterns excluded from line counts and fingerprints (lockfiles, `*.min.js`, `dist/*`, etc.) |
+| `excluded_files` | Glob patterns excluded from line counts only (lockfiles, `*.min.js`, `dist/*`, etc.) — they still appear in the fingerprint, so changing them after `start-quiz` invalidates the session token |
 
 ## Language profiles
 

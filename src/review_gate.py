@@ -107,11 +107,13 @@ def _staged_info() -> tuple[list[str], int, str]:
     else:
         lines = 0
 
-    # Always fingerprint the full staged diff (all files, not just countable) so that
-    # a change to any staged file after start-quiz — including excluded ones — invalidates
-    # the session token and forces a new review.
-    _, full_diff = _run(["git", "diff", "--cached"])
-    fingerprint = hashlib.sha256(full_diff.encode()).hexdigest()[:16]
+    # Fingerprint by hashing staged blob IDs (git ls-files --cached --stage).
+    # Each line is "mode blob-sha stage filename". Because blob SHAs are content-
+    # addressed, any change to any staged file — text or binary — produces a
+    # different fingerprint. This avoids the gap where git diff --cached omits
+    # binary content by default, leaving binary changes invisible to the hash.
+    _, blob_ids = _run(["git", "ls-files", "--cached", "--stage"])
+    fingerprint = hashlib.sha256(blob_ids.encode()).hexdigest()[:16]
 
     return files, lines, fingerprint
 

@@ -425,33 +425,40 @@ class TestFingerprint:
         fp2 = make_fp("diff --git a/foo.py\n+line two")
         assert fp1 != fp2
 
-    def test_lockfile_change_does_not_affect_fingerprint(self, monkeypatch, tmp_path):
+    def test_lockfile_change_affects_fingerprint_but_not_line_count(self, monkeypatch, tmp_path):
+        """Excluded files are removed from line counts but still covered by the fingerprint.
+
+        The fingerprint hashes staged blob IDs, so any content change — including to
+        excluded lockfiles or generated assets — invalidates the session token.
+        """
         monkeypatch.setattr(rg, "CONFIG_FILE",  tmp_path / "config.json")
         monkeypatch.setattr(rg, "BRANCHES_DIR", tmp_path / "branches")
 
-        src_diff = "diff --git a/src/app.py\n+added line"
+        def make_staged_info(lockfile_blob):
+            blob_output = (
+                f"100644 abc123def456abc123def456abc123def456abc1 0\tsrc/app.py\n"
+                f"100644 {lockfile_blob} 0\tpackage-lock.json\n"
+            )
 
-        calls = []
+            def fake_run(cmd):
+                if "--name-only" in cmd:
+                    return 0, "package-lock.json\nsrc/app.py"
+                if "--shortstat" in cmd:
+                    return 0, "1 file changed, 1 insertion(+)"
+                if "ls-files" in cmd:
+                    return 0, blob_output
+                return 0, ""
 
-        def fake_run(cmd):
-            calls.append(cmd)
-            if "--name-only" in cmd:
-                return 0, "package-lock.json\nsrc/app.py"
-            if "--shortstat" in cmd:
-                return 0, "1 file changed, 1 insertion(+)"
-            return 0, src_diff  # only src/app.py passed after exclusion filter
+            monkeypatch.setattr(rg, "_run", fake_run)
+            return rg._staged_info()
 
-        monkeypatch.setattr(rg, "_run", fake_run)
-        files, lines, fp = rg._staged_info()
+        files1, lines1, fp1 = make_staged_info("aaa000111222333444555666777888999aaabbb1")
+        files2, lines2, fp2 = make_staged_info("bbb000111222333444555666777888999aaabbb2")
 
-        assert "package-lock.json" in files  # still visible
-        assert lines == 1                     # only countable lines
-        # git diff commands should have passed only src/app.py
-        diff_calls = [c for c in calls if "--shortstat" in c or (c[-1] != "--name-only" and "diff" in c[0])]
-        for call in diff_calls:
-            if "--" in call:
-                idx = call.index("--")
-                assert "package-lock.json" not in call[idx+1:]
+        assert "package-lock.json" in files1   # excluded files still visible
+        assert lines1 == 1                      # excluded from line count
+        assert lines2 == 1
+        assert fp1 != fp2, "changing an excluded file's content must change the fingerprint"
 
 
 # ── hook regex ────────────────────────────────────────────────────────────────
