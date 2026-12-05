@@ -82,11 +82,12 @@ def _is_excluded(path: str, patterns: list[str]) -> bool:
 
 
 def _staged_info() -> tuple[list[str], int, str]:
-    """Return (all_staged_files, countable_lines, fingerprint_of_countable_files).
+    """Return (all_staged_files, countable_lines, fingerprint_of_all_staged_files).
 
-    Lockfiles and generated files are excluded from the line count and fingerprint
-    so they don't trigger unnecessary reviews or invalidate existing ones.
-    The returned file list still contains every staged file so Claude can show it.
+    Excluded files (lockfiles, generated assets) are removed from the line count so
+    trivial changes don't trigger mandatory reviews. The fingerprint always covers the
+    full staged diff — including excluded files — so any post-quiz content change
+    invalidates the session token, even for files excluded from the line count.
     """
     _, out = _run(["git", "diff", "--cached", "--name-only"])
     files = [f for f in out.splitlines() if f]
@@ -98,22 +99,21 @@ def _staged_info() -> tuple[list[str], int, str]:
     excluded = cfg.get("excluded_files", DEFAULTS["excluded_files"])
     countable = [f for f in files if not _is_excluded(f, excluded)]
 
-    if not countable:
-        # All staged files are excluded from line counts (lockfiles, generated assets, etc.).
-        # Still fingerprint the staged paths so start-quiz can bind a token — without this,
-        # staging an excluded-but-risky file (e.g. dist/auth.min.js) causes status to require
-        # a review while start-quiz rejects the empty fingerprint, leaving no way to proceed.
-        path_fp = hashlib.sha256("\n".join(sorted(files)).encode()).hexdigest()[:16]
-        return files, 0, path_fp
+    if countable:
+        _, stat = _run(["git", "diff", "--cached", "--shortstat", "--"] + countable)
+        insertions = int(m.group(1)) if (m := re.search(r"(\d+) insertion", stat)) else 0
+        deletions  = int(m.group(1)) if (m := re.search(r"(\d+) deletion",  stat)) else 0
+        lines = insertions + deletions
+    else:
+        lines = 0
 
-    _, stat = _run(["git", "diff", "--cached", "--shortstat", "--"] + countable)
-    insertions = int(m.group(1)) if (m := re.search(r"(\d+) insertion", stat)) else 0
-    deletions  = int(m.group(1)) if (m := re.search(r"(\d+) deletion",  stat)) else 0
+    # Always fingerprint the full staged diff (all files, not just countable) so that
+    # a change to any staged file after start-quiz — including excluded ones — invalidates
+    # the session token and forces a new review.
+    _, full_diff = _run(["git", "diff", "--cached"])
+    fingerprint = hashlib.sha256(full_diff.encode()).hexdigest()[:16]
 
-    _, diff = _run(["git", "diff", "--cached", "--"] + countable)
-    fingerprint = hashlib.sha256(diff.encode()).hexdigest()[:16]
-
-    return files, insertions + deletions, fingerprint
+    return files, lines, fingerprint
 
 
 def _risky(files: list[str], patterns: list[str]) -> list[str]:

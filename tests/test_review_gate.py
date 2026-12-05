@@ -213,9 +213,13 @@ class TestCmdMark:
         ))
 
     def _make_session(self, tmp_path, expired=False):
+        import hashlib
         token = "testtoken123"
         expires_at = time.time() + (-10 if expired else 600)
-        session = {"token": token, "fingerprint": "", "expires_at": expires_at}
+        # Fingerprint must match what _staged_info() returns for the fake _run in _setup,
+        # which returns "diff --git a/src/foo.py" for the full-diff call.
+        fp = hashlib.sha256("diff --git a/src/foo.py".encode()).hexdigest()[:16]
+        session = {"token": token, "fingerprint": fp, "expires_at": expires_at}
         (tmp_path / ".quiz_session.json").write_text(json.dumps(session))
         return token
 
@@ -321,7 +325,7 @@ class TestCmdMark:
         assert len(log_lines) == 1
         assert json.loads(log_lines[0])["mode"] == "override"
 
-    def test_override_not_added_to_branch_reviews(self, monkeypatch, tmp_path):
+    def test_override_saved_to_branch_reviews(self, monkeypatch, tmp_path):
         self._setup(monkeypatch, tmp_path)
         import sys, io
         args = type("A", (), {
@@ -331,9 +335,10 @@ class TestCmdMark:
         monkeypatch.setattr(sys, "stdout", io.StringIO())
         rg.cmd_mark(args)
         branches_dir = tmp_path / "branches"
-        for f in branches_dir.rglob("reviews.json"):
-            reviews = json.loads(f.read_text())
-            assert all(r.get("mode") != "override" for r in reviews)
+        reviews_files = list(branches_dir.rglob("reviews.json"))
+        assert reviews_files, "override should create a branch reviews file"
+        reviews = json.loads(reviews_files[0].read_text())
+        assert any(r.get("mode") == "override" and r.get("reason") == "hotfix" for r in reviews)
 
 
 # ── cmd_log_skip ──────────────────────────────────────────────────────────────
@@ -509,10 +514,11 @@ class TestQuizFingerprintBinding:
         # Token NOT consumed — session file must still exist
         assert (tmp_path / ".quiz_session.json").exists()
 
-    def test_empty_fingerprint_session_treated_as_match(self, monkeypatch, tmp_path):
+    def test_empty_session_fingerprint_fails_mark(self, monkeypatch, tmp_path):
         import io, sys as _sys
         self._setup(monkeypatch, tmp_path, diff_content="diff xyz")
-        # Empty fingerprint = no countable files at start-quiz time — always treat as match
+        # An empty session fingerprint no longer authorizes any diff — the comparison
+        # is always strict so a stale or empty token cannot authorize a live staged diff.
         session = {"token": "tok3", "fingerprint": "", "expires_at": time.time() + 600}
         (tmp_path / ".quiz_session.json").write_text(json.dumps(session))
 
@@ -522,9 +528,11 @@ class TestQuizFingerprintBinding:
         })()
         captured = io.StringIO()
         monkeypatch.setattr(_sys, "stdout", captured)
-        rg.cmd_mark(args)
+        with pytest.raises(SystemExit):
+            rg.cmd_mark(args)
         result = json.loads(captured.getvalue())
-        assert result["ok"] is True
+        assert result["ok"] is False
+        assert "changed" in result["error"]
 
 
 # ── _format_branch_markdown fingerprint marker ────────────────────────────────
