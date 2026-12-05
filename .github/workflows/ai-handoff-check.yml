@@ -40,8 +40,9 @@ jobs:
             CI_CHECK=".ai-handoff/ci_check.py"
           fi
           if [ -z "$CI_CHECK" ]; then
-            echo "ci_check.py not found — skipping"
-            exit 0
+            echo "::error::ai-handoff ci_check.py not found in .claude/review/ or .ai-handoff/."
+            echo "Install ai-handoff (https://github.com/ampspaul/ai-handoff) or remove this workflow."
+            exit 1
           fi
           python3 "$CI_CHECK" \
             --pr-body-file /tmp/pr_body.txt \

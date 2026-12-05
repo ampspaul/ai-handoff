@@ -99,7 +99,12 @@ def _staged_info() -> tuple[list[str], int, str]:
     countable = [f for f in files if not _is_excluded(f, excluded)]
 
     if not countable:
-        return files, 0, ""
+        # All staged files are excluded from line counts (lockfiles, generated assets, etc.).
+        # Still fingerprint the staged paths so start-quiz can bind a token — without this,
+        # staging an excluded-but-risky file (e.g. dist/auth.min.js) causes status to require
+        # a review while start-quiz rejects the empty fingerprint, leaving no way to proceed.
+        path_fp = hashlib.sha256("\n".join(sorted(files)).encode()).hexdigest()[:16]
+        return files, 0, path_fp
 
     _, stat = _run(["git", "diff", "--cached", "--shortstat", "--"] + countable)
     insertions = int(m.group(1)) if (m := re.search(r"(\d+) insertion", stat)) else 0
@@ -239,10 +244,16 @@ def _format_branch_markdown(reviews: list[dict]) -> str:
             lines.append(f"- **{reason}** · {n_files} file{'s' if n_files != 1 else ''} · {date} · `override`")
         lines.append("")
 
-    # Machine-readable marker for CI: list fingerprints of reviewed (non-skip) commits.
-    quiz_fps = [r.get("fingerprint", "") for r in quiz_reviews if r.get("fingerprint")]
-    if quiz_fps:
-        lines.append(f"<!-- ai-handoff: fingerprints={','.join(quiz_fps)} -->")
+    # Machine-readable marker for CI: list fingerprints from quiz reviews and overrides.
+    # Overrides are intentional bypasses with a recorded reason — they satisfy CI just
+    # as a quiz review does. Skips are intentionally excluded so reviewers can see them.
+    reviewed_fps = [
+        r.get("fingerprint", "")
+        for r in quiz_reviews + overrides
+        if r.get("fingerprint")
+    ]
+    if reviewed_fps:
+        lines.append(f"<!-- ai-handoff: fingerprints={','.join(reviewed_fps)} -->")
         lines.append("")
 
     return "\n".join(lines)

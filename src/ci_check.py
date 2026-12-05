@@ -113,7 +113,7 @@ def main() -> None:
         msg = (
             "PR has the '## AI Handoff Reviews' heading but is missing the "
             "<!-- ai-handoff: fingerprints=... --> marker. "
-            "Re-run /ai-handoff and push again."
+            "Re-run /ai-handoff (or run an override) and push again."
         )
 
     print(f"ai-handoff: FAIL — {msg}")
