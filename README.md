@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A tool for Claude Code and Cursor that ensures developers understand every AI-written change before it enters the repository.
+A tool for Claude Code, Cursor and Codex that ensures developers understand every AI-written change before it enters the repository.
 
 When the AI tries to `git commit`, a hook intercepts it, checks the size and risk of the staged diff, and — if review is required — runs an interactive quiz: explain the change, ask 3–5 targeted questions, record answers. The commit is only allowed once the developer has demonstrated understanding.
 
