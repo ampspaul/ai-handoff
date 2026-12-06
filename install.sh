@@ -1,6 +1,6 @@
 #!/bin/sh
 # ai-handoff installer
-# Usage (local):  sh install.sh [--profile <python|nodejs|react|typescript|java|csharp|rust|generic>] [--editor <claude-code|cursor>]
+# Usage (local):  sh install.sh [--profile <python|nodejs|react|typescript|java|csharp|rust|generic>] [--editor <claude-code|cursor|codex>]
 # Usage (remote): curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh | sh
 
 set -e
@@ -56,21 +56,29 @@ done
 if [ -z "$EDITOR" ]; then
   if [ -d ".cursor" ] || [ "$TERM_PROGRAM" = "cursor" ]; then
     EDITOR="cursor"
+  elif [ -n "$CODEX" ] || [ -d ".codex" ]; then
+    EDITOR="codex"
   else
     EDITOR="claude-code"
   fi
 fi
 
-if [ "$EDITOR" != "claude-code" ] && [ "$EDITOR" != "cursor" ]; then
-  abort "Unknown editor '$EDITOR'. Choose from: claude-code, cursor"
+if [ "$EDITOR" != "claude-code" ] && [ "$EDITOR" != "cursor" ] && [ "$EDITOR" != "codex" ]; then
+  abort "Unknown editor '$EDITOR'. Choose from: claude-code, cursor, codex"
+fi
+
+if [ "$EDITOR" = "cursor" ] || [ "$EDITOR" = "codex" ]; then
+  DEST_REVIEW=".ai-handoff"
+else
+  DEST_REVIEW=".claude/review"
 fi
 
 if [ "$EDITOR" = "cursor" ]; then
   DEST_COMMANDS=".cursor/rules"
-  DEST_REVIEW=".ai-handoff"
+elif [ "$EDITOR" = "codex" ]; then
+  DEST_COMMANDS=""  # Codex uses AGENTS.md at repo root — no DEST_COMMANDS directory
 else
   DEST_COMMANDS=".claude/commands"
-  DEST_REVIEW=".claude/review"
 fi
 
 # ── auto-detect stack ─────────────────────────────────────────────────────────
@@ -118,7 +126,8 @@ echo "────────────────────────�
 
 # ── copy core files ───────────────────────────────────────────────────────────
 
-mkdir -p "$DEST_REVIEW" "$DEST_COMMANDS"
+mkdir -p "$DEST_REVIEW"
+[ -n "$DEST_COMMANDS" ] && mkdir -p "$DEST_COMMANDS"
 
 fetch_file "src/review_gate.py"     "$DEST_REVIEW/review_gate.py"
 fetch_file "src/git_commit_hook.py" "$DEST_REVIEW/git_commit_hook.py"
@@ -130,6 +139,28 @@ ok "Copied core files to $DEST_REVIEW/"
 if [ "$EDITOR" = "cursor" ]; then
   fetch_file "commands/ai-handoff-cursor.md" "$DEST_COMMANDS/ai-handoff.md"
   ok "Installed Cursor rules file to $DEST_COMMANDS/ai-handoff.md"
+elif [ "$EDITOR" = "codex" ]; then
+  # Append a guarded block to AGENTS.md so Codex follows the review protocol.
+  # HTML comment markers are invisible in rendered output but let uninstall.sh strip the block.
+  AGENTS_FILE="AGENTS.md"
+  if grep -q "ai-handoff start" "$AGENTS_FILE" 2>/dev/null; then
+    warn "AGENTS.md already has ai-handoff block — skipping"
+  else
+    TMP_RULES=$(mktemp)
+    fetch_file "commands/ai-handoff-codex.md" "$TMP_RULES"
+    if [ ! -f "$AGENTS_FILE" ]; then
+      printf '<!-- ai-handoff start -->\n\n' > "$AGENTS_FILE"
+      cat "$TMP_RULES" >> "$AGENTS_FILE"
+      printf '\n<!-- ai-handoff end -->\n' >> "$AGENTS_FILE"
+      ok "Created AGENTS.md with ai-handoff instructions"
+    else
+      printf '\n<!-- ai-handoff start -->\n\n' >> "$AGENTS_FILE"
+      cat "$TMP_RULES" >> "$AGENTS_FILE"
+      printf '\n<!-- ai-handoff end -->\n' >> "$AGENTS_FILE"
+      ok "Appended ai-handoff block to AGENTS.md"
+    fi
+    rm -f "$TMP_RULES"
+  fi
 else
   fetch_file "commands/ai-handoff-claude.md" "$DEST_COMMANDS/ai-handoff.md"
   ok "Installed slash command to $DEST_COMMANDS/ai-handoff.md"
@@ -269,7 +300,7 @@ print('yes' if d.get('would_allow_commit') else 'no')
         echo "│  REVIEW REQUIRED                                              │"
         echo "│                                                               │"
         echo "│  Claude Code: run /ai-handoff, then commit.                  │"
-        echo "│  Cursor:      let the AI agent run the review, then commit.  │"
+        echo "│  Cursor/Codex: let the AI agent run the review, then commit. │"
         echo "│  Or: git commit -m \"[skip-review] <message>\"               │"
         echo "│                                                               │"
         echo "│  Emergency override:                                          │"
@@ -310,6 +341,9 @@ echo "  Manual override:       python3 $DEST_REVIEW/review_gate.py mark --mode o
 echo ""
 if [ "$EDITOR" = "cursor" ]; then
   echo "  Cursor: the AI agent will follow .cursor/rules/ai-handoff.md automatically."
+  echo "  The git hook blocks commits at the shell level if no review is recorded."
+elif [ "$EDITOR" = "codex" ]; then
+  echo "  Codex: the AI agent will follow the ai-handoff block in AGENTS.md automatically."
   echo "  The git hook blocks commits at the shell level if no review is recorded."
 else
   echo "  Reload Claude Code (or open /hooks) to activate the PreToolUse hooks."

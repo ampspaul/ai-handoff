@@ -283,6 +283,127 @@ fi
 rm -rf "$CURSOR_TMPDIR"
 cd /
 
+# ── Codex install ─────────────────────────────────────────────────────────────
+
+echo ""
+echo "── Testing Codex install (--editor codex) ──"
+
+CODEX_TMPDIR="/tmp/ai-handoff-codex-test-$$"
+mkdir -p "$CODEX_TMPDIR"
+cd "$CODEX_TMPDIR"
+git init -q
+git config user.email "test@example.com"
+git config user.name "Test"
+
+if sh "$REPO_DIR/install.sh" --profile generic --editor codex >/dev/null 2>&1; then
+  echo "Codex install complete."
+else
+  fail "codex install.sh returned non-zero"
+fi
+
+# 1. Scripts installed to .ai-handoff/ not .claude/review/
+assert_true  "codex: review_gate.py in .ai-handoff/"     test -f ".ai-handoff/review_gate.py"
+assert_true  "codex: config.json in .ai-handoff/"        test -f ".ai-handoff/config.json"
+assert_false "codex: no .claude/review/ created"         test -d ".claude/review"
+
+# 2. AGENTS.md created with ai-handoff block
+assert_true  "codex: AGENTS.md created"                  test -f "AGENTS.md"
+assert_true  "codex: AGENTS.md has ai-handoff start"     grep -q "ai-handoff start" AGENTS.md
+assert_true  "codex: AGENTS.md has review instructions"  grep -q "review_gate.py" AGENTS.md
+assert_false "codex: no .cursor/rules/ created"          test -d ".cursor/rules"
+
+# 3. No .claude/settings.json (no PreToolUse hooks for Codex)
+assert_false "codex: no .claude/settings.json created"   test -f ".claude/settings.json"
+
+# 4. commit-msg hook created and valid
+assert_true  "codex: commit-msg hook created"            test -f ".git/hooks/commit-msg"
+assert_true  "codex: commit-msg hook has ai-handoff gate" \
+  grep -qE 'ai-handoff gate' .git/hooks/commit-msg
+assert_true  "codex: commit-msg hook passes sh -n"       sh -n .git/hooks/commit-msg
+
+# 5. commit-msg hook detects .ai-handoff/ path
+assert_true  "codex: hook references .ai-handoff path" \
+  grep -q '\.ai-handoff/review_gate\.py' .git/hooks/commit-msg
+
+# 6. .gitignore uses .ai-handoff/ paths
+assert_true  "codex: gitignore has .ai-handoff/log.jsonl" \
+  grep -q '\.ai-handoff/log\.jsonl' .gitignore
+
+# 7. Gate works with .ai-handoff/ scripts
+printf '%s\n' $(seq 1 25) > bigfile.txt
+git add bigfile.txt
+STATUS=$(python3 .ai-handoff/review_gate.py status 2>/dev/null)
+if echo "$STATUS" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+sys.exit(0 if not d.get('would_allow_commit') else 1)
+" 2>/dev/null; then
+  pass "codex: large change requires review"
+else
+  fail "codex: large change requires review"
+fi
+
+# 8. [skip-review] commit passes
+if git commit -m "[skip-review] test codex skip" >/dev/null 2>&1; then
+  pass "codex: skip-review commit succeeds"
+else
+  fail "codex: skip-review commit succeeds"
+fi
+
+# 9. Second install run is idempotent (no duplicate AGENTS.md block)
+sh "$REPO_DIR/install.sh" --profile generic --editor codex >/dev/null 2>&1 || true
+BLOCK_COUNT=$(grep -c "ai-handoff start" AGENTS.md 2>/dev/null || echo 0)
+if [ "$BLOCK_COUNT" = "1" ]; then
+  pass "codex: second install does not duplicate AGENTS.md block"
+else
+  fail "codex: second install does not duplicate AGENTS.md block"
+fi
+
+# ── Codex uninstall ────────────────────────────────────────────────────────────
+
+echo ""
+echo "── Uninstalling Codex ──"
+sh "$REPO_DIR/uninstall.sh" --editor codex >/dev/null 2>&1 || true
+
+assert_false "codex: review_gate.py removed"           test -f ".ai-handoff/review_gate.py"
+assert_false "codex: git_commit_hook.py removed"       test -f ".ai-handoff/git_commit_hook.py"
+assert_false "codex: AGENTS.md removed"                test -f "AGENTS.md"
+
+if [ -f ".git/hooks/commit-msg" ]; then
+  assert_false "codex: commit-msg hook no longer has ai-handoff gate" \
+    grep -qE "ai-handoff gate" .git/hooks/commit-msg
+else
+  pass "codex: commit-msg hook removed entirely"
+fi
+
+# 10. AGENTS.md with pre-existing content: only our block is stripped
+mkdir -p "$CODEX_TMPDIR/existing-agents"
+cd "$CODEX_TMPDIR/existing-agents"
+git init -q
+git config user.email "test@example.com"
+git config user.name "Test"
+cat > AGENTS.md <<'EXISTINGEOF'
+# Project Agents
+
+These are project-level instructions for all AI agents.
+
+EXISTINGEOF
+sh "$REPO_DIR/install.sh" --profile generic --editor codex >/dev/null 2>&1 || true
+assert_true  "codex-existing: AGENTS.md still has original content" \
+  grep -q "Project Agents" AGENTS.md
+assert_true  "codex-existing: AGENTS.md has ai-handoff block" \
+  grep -q "ai-handoff start" AGENTS.md
+sh "$REPO_DIR/uninstall.sh" --editor codex >/dev/null 2>&1 || true
+assert_true  "codex-existing: uninstall keeps original content" \
+  grep -q "Project Agents" AGENTS.md
+assert_false "codex-existing: uninstall removes ai-handoff block" \
+  grep -q "ai-handoff start" AGENTS.md
+assert_true  "codex-existing: AGENTS.md not deleted (had other content)" \
+  test -f "AGENTS.md"
+
+rm -rf "$CODEX_TMPDIR"
+cd /
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 
 echo ""

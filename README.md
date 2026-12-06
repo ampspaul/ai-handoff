@@ -88,6 +88,25 @@ AI agent follows .cursor/rules/ai-handoff.md:
 Next git commit → passes through
 ```
 
+**Codex**
+```
+AI runs: git commit -m "..."
+      ↓
+commit-msg git hook fires → review_gate.py status
+      ↓
+Large diff or risky files?
+  No  → commit passes through
+  Yes → commit blocked at shell level
+      ↓
+AI agent follows AGENTS.md ai-handoff section:
+  1. Run tests + scan
+  2. Explain the change (what/files/impact/why)
+  3. Ask 3–5 questions, one at a time
+  4. Record review → update PR description
+      ↓
+Next git commit → passes through
+```
+
 **Skip a commit** (quick fixes, typos): add `[skip-review]` to the message:
 ```bash
 git commit -m "[skip-review] fix button label typo"
@@ -97,23 +116,24 @@ The bypass is logged automatically — the commit message, files changed, and ti
 ## Requirements
 
 - Python 3.9+
-- Claude Code CLI or Cursor
+- Claude Code CLI, Cursor, or Codex CLI
 - `gh` CLI (optional — for PR description updates and CI check)
 - Git repo
 
 ## Install
 
-**Same one-liner for both Claude Code and Cursor — editor is auto-detected:**
+**Same one-liner for Claude Code, Cursor, and Codex — editor is auto-detected:**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ampspaul/ai-handoff/main/install.sh \
   -o /tmp/ai-handoff-install.sh && sh /tmp/ai-handoff-install.sh
 ```
 
-The installer detects your editor from the `.cursor/` directory or `TERM_PROGRAM` environment variable and installs the right files automatically.
+The installer detects your editor from the `.cursor/` directory, `TERM_PROGRAM` environment variable, or `CODEX` environment variable and installs the right files automatically.
 
 **Force a specific editor:**
 ```bash
 sh install.sh --editor cursor      # force Cursor
+sh install.sh --editor codex       # force Codex
 sh install.sh --editor claude-code # force Claude Code
 ```
 
@@ -229,9 +249,22 @@ your-repo/
 └── .git/hooks/commit-msg             ← gate block appended (primary enforcement in Cursor)
 ```
 
+**Codex**
+```
+your-repo/
+├── AGENTS.md                         ← ai-handoff block appended (guarded, not replaced)
+├── .ai-handoff/
+│   ├── review_gate.py                ← gate script
+│   ├── git_commit_hook.py            ← installed but not wired (no PreToolUse in Codex)
+│   ├── gh_pr_hook.py                 ← installed but not wired (no PreToolUse in Codex)
+│   ├── ci_check.py                   ← CI check script
+│   └── config.json                   ← your customizable config
+└── .git/hooks/commit-msg             ← gate block appended (primary enforcement in Codex)
+```
+
 Files added to `.gitignore` automatically:
 
-| | Claude Code | Cursor |
+| | Claude Code | Cursor / Codex |
 |---|---|---|
 | Audit log | `.claude/review/log.jsonl` | `.ai-handoff/log.jsonl` |
 | Review cache | `.claude/review/.last_review.json` | `.ai-handoff/.last_review.json` |
@@ -243,6 +276,7 @@ Files added to `.gitignore` automatically:
 - **`.git/hooks/commit-msg`** — the installer appends a guarded block; it never replaces an existing hook. Uses `commit-msg` (not `pre-commit`) so it does not conflict with linters or formatters.
 - **`.claude/settings.json`** (Claude Code only) — the installer merges the new hook entries; existing hooks are preserved.
 - **`.claude/commands/`** (Claude Code) / **`.cursor/rules/`** (Cursor) — each skill is a separate file; no naming conflicts unless you already have `ai-handoff.md`.
+- **`AGENTS.md`** (Codex) — the installer appends a guarded block between `<!-- ai-handoff start -->` and `<!-- ai-handoff end -->` markers; existing content is never touched. Uninstall strips only that block.
 
 ## CI check (optional)
 
